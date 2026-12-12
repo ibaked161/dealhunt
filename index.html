@@ -6,6 +6,8 @@
 <meta name="theme-color" content="#0b0d12">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src https://dealhunt.bakershai.workers.dev; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
 <link rel="apple-touch-icon" href="icon.svg">
@@ -219,7 +221,10 @@ async function saveAccounts() {
 }
 const $ = s => document.querySelector(s);
 const eur = n => n == null ? '' : n.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
-const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Links und Bilder aus fremden Daten nur als https:// zulassen
+const safeUrl = u => /^https:\/\/[^\s"'<>\\()]+$/i.test(String(u || '')) ? String(u) : '';
+const bg = u => { const x = safeUrl(u); return x ? ' style="background-image:url(&quot;' + esc(x) + '&quot;)"' : ''; };
 
 function renderChips() {
   $('#plats').innerHTML = '<button class="chip' + (state.plats.size === ALL.length ? ' on' : '') + '" data-p="all">Alle</button>' +
@@ -248,16 +253,16 @@ function card(d) {
   const p = PLATFORMS.find(x => x.id === d.platform) || {};
   const ends = d.ends ? 'bis ' + new Date(d.ends).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) : '';
   const own = ownedKind(d);
-  return '<a class="card' + (own ? ' owned' : '') + '" data-id="' + esc(d.id) + '" data-p="' + d.platform + '" href=""' + esc(d.url) + '" target="_blank" rel="noopener">' +
-    '<div class="img" style="background-image:url(\'' + esc(d.image) + '\')"></div>' +
+  return '<a class="card' + (own ? ' owned' : '') + '" data-id="' + esc(d.id) + '" data-p="' + esc(d.platform) + '" href="' + esc(safeUrl(d.url) || '#') + '" target="_blank" rel="noopener noreferrer">' +
+    '<div class="img"' + bg(d.image) + '></div>' +
     '<span class="badge" style="background:' + p.color + '">' + esc(p.name) + '</span>' +
     (own ? '<span class="own">✓ ' + own + '</span>' : '') +
-    (d.gone ? '' : '<span class="pct">-' + d.discount + '%</span>') +
+    (d.gone ? '' : '<span class="pct">-' + (Number(d.discount) || 0) + '%</span>') +
     '<div class="body"><div class="title">' + esc(d.title) + '</div>' +
     (d.gone ? '<div class="ends">Gerade nicht im Angebot</div>' :
       '<div class="prices"><span class="price">' + eur(d.price) + '</span><span class="old">' + eur(d.oldPrice) + '</span></div>' +
       (d.plus ? '<div class="ends"><span class="plus">' + esc(d.plus) + (d.plusPrice != null ? ': ' + eur(d.plusPrice) : '') + '</span></div>' : '') +
-      '<div class="ends" data-end="' + esc(d.id) + '">' + [d.consoles || '', ends].filter(Boolean).join(' · ') + '</div>') +
+      '<div class="ends" data-end="' + esc(d.id) + '">' + esc([d.consoles || '', ends].filter(Boolean).join(' · ')) + '</div>') +
     '</div><button class="star' + (state.wish[d.id] ? ' on' : '') + '" data-star="' + esc(d.id) + '">' + (state.wish[d.id] ? '★' : '☆') + '</button></a>';
 }
 
@@ -318,19 +323,19 @@ function openDetail(id) {
   const p = PLATFORMS.find(x => x.id === d.platform) || {};
   $('#panel').innerHTML =
     '<div class="grab" title="Nach unten ziehen zum Schließen"></div>' +
-    '<div class="hero" style="background-image:url(\'' + esc(d.image) + '\')"></div>' +
+    '<div class="hero"' + bg(d.image) + '></div>' +
     '<div class="pbody">' +
-      '<span class="badge" style="position:static;display:inline-block;background:' + p.color + '">' + esc(p.name) + '</span>' +
+      '<span class="badge" style="position:static;display:inline-block;background:' + (p.color || '#888') + '">' + esc(p.name) + '</span>' +
       '<div class="ptitle">' + esc(d.title) + '</div>' +
-      '<div class="pmeta">' + [d.consoles || '', d.ends ? 'Angebot bis ' + dmy(d.ends) : ''].filter(Boolean).join(' · ') + '</div>' +
+      '<div class="pmeta">' + esc([d.consoles || '', d.ends ? 'Angebot bis ' + dmy(d.ends) : ''].filter(Boolean).join(' · ')) + '</div>' +
       (d.gone ? '<div class="note">Gerade nicht im Angebot.</div>' :
-        '<div class="bigprice"><span class="price">' + eur(d.price) + '</span><span class="old">' + eur(d.oldPrice) + '</span><span class="pct" style="position:static">-' + d.discount + '%</span></div>') +
+        '<div class="bigprice"><span class="price">' + eur(d.price) + '</span><span class="old">' + eur(d.oldPrice) + '</span><span class="pct" style="position:static">-' + (Number(d.discount) || 0) + '%</span></div>') +
       (ownedKind(d) ? '<span class="tag">✓ ' + ownedKind(d) + '</span>' : '') +
       (d.plus ? '<span class="tag y">' + esc(d.plus) + (d.plusPrice != null ? ': ' + eur(d.plusPrice) : '') + '</span>' : '') +
       '<div id="histTags"></div>' +
       '<div class="h3">Preisverlauf</div><div class="chart" id="chart"><div class="note" style="padding:30px 0;text-align:center">Lade Preisverlauf …</div></div>' +
       '<div id="histInfo"></div>' +
-      '<div class="actions"><a class="btn main" href="' + esc(d.url) + '" target="_blank" rel="noopener">Im Store öffnen</a>' +
+      '<div class="actions"><a class="btn main" href="' + esc(safeUrl(d.url) || '#') + '" target="_blank" rel="noopener noreferrer">Im Store öffnen</a>' +
       '<button class="btn" data-star="' + esc(d.id) + '">' + (state.wish[d.id] ? '★ Gemerkt' : '☆ Merken') + '</button></div>' +
     '</div>';
   presentSheet();
