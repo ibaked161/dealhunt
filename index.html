@@ -108,10 +108,12 @@ nav button.on{color:var(--teal)}
     <button class="chip" data-min="75">ab 75 %</button>
     <button class="chip" id="hideOwn" data-hideown>Eigene ausblenden</button>
     <select class="chip" id="sort">
-      <option value="discount">Sortieren: Rabatt</option>
-      <option value="price">Sortieren: Preis</option>
-      <option value="title">Sortieren: Name</option>
-      <option value="ends">Sortieren: endet bald</option>
+      <option value="discount">↓ Höchster Rabatt</option>
+      <option value="price">↑ Günstigste zuerst</option>
+      <option value="price-desc">↓ Teuerste zuerst</option>
+      <option value="saving">€ Größte Ersparnis</option>
+      <option value="title">A–Z Name</option>
+      <option value="ends">⏱ Endet bald</option>
     </select>
   </div>
 </header>
@@ -230,6 +232,7 @@ function renderChips() {
   $('#plats').innerHTML = '<button class="chip' + (state.plats.size === ALL.length ? ' on' : '') + '" data-p="all">Alle</button>' +
     PLATFORMS.map(p => '<button class="chip' + (p.soon ? ' soon' : '') + (state.plats.has(p.id) ? ' on' : '') + '" data-p="' + p.id + '">' + p.name + (p.soon ? ' · bald' : '') + '</button>').join('');
   document.querySelectorAll('[data-min]').forEach(b => b.classList.toggle('on', Number(b.dataset.min) === state.min));
+  if (![...$('#sort').options].some(o => o.value === state.sort)) state.sort = 'discount';
   $('#sort').value = state.sort;
   const ho = $('#hideOwn');
   ho.style.display = (state.owned.steam?.ids || state.owned.ps?.names) ? '' : 'none';
@@ -243,7 +246,9 @@ function filtered() {
     && !(state.hideOwn && state.tab !== 'wish' && ownedKind(d)));
   const s = state.sort;
   return list.sort((a, b) =>
-    s === 'price' ? a.price - b.price :
+    s === 'price' ? a.price - b.price || b.discount - a.discount :
+    s === 'price-desc' ? b.price - a.price || b.discount - a.discount :
+    s === 'saving' ? ((b.oldPrice || b.price) - b.price) - ((a.oldPrice || a.price) - a.price) :
     s === 'title' ? a.title.localeCompare(b.title, 'de') :
     s === 'ends' ? (a.ends ? Date.parse(a.ends) : 9e15) - (b.ends ? Date.parse(b.ends) : 9e15) :
     b.discount - a.discount);
