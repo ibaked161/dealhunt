@@ -84,6 +84,8 @@ nav button.on{color:var(--teal)}
 .stat span{font-size:11.5px;color:var(--muted)}
 .actions{display:flex;gap:10px;margin-top:18px}
 .btn{flex:1;text-align:center;padding:13px;border-radius:14px;font-weight:700;font-size:15px;text-decoration:none;border:1px solid var(--line);background:#10141b;color:var(--text);cursor:pointer}
+.btn.yt{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:10px;background:#1a0f12;border-color:rgba(255,59,59,.45);color:#ffb4b4}
+.btn.yt b{display:inline-flex;align-items:center;justify-content:center;width:26px;height:18px;border-radius:5px;background:#ff3b3b;color:#fff;font-size:10px}
 .btn.main{background:var(--teal);border-color:var(--teal);color:#0b0d12}
 .dlc{display:inline-block;align-self:flex-start;font-size:10px;font-weight:800;padding:2px 7px;border-radius:6px;background:rgba(139,92,246,.18);color:#c4b5fd;border:1px solid rgba(139,92,246,.45);letter-spacing:.3px}
 .mine{color:var(--green);font-weight:700}
@@ -356,6 +358,13 @@ async function load(fresh) {
 const findDeal = id => state.all.find(x => x.id === id) || (state.wish[id] ? { ...state.wish[id], gone: true } : null);
 const dmy = s => new Date(s).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
 
+// YouTube-Suche nach dem Trailer (Markenzeichen und Sonderzeichen entfernt)
+function trailerUrl(d) {
+  const name = String(d.title || '').replace(/[™®©]/g, '').replace(/[()!*'"<>]/g, ' ').replace(/\s+/g, ' ').trim();
+  const extra = kindOf(d) === 'dlc' ? 'DLC Trailer' : 'Trailer';
+  return 'https://www.youtube.com/results?search_query=' + encodeURIComponent(name + ' ' + extra);
+}
+
 function openDetail(id) {
   const d = findDeal(id); if (!d) return;
   const p = PLATFORMS.find(x => x.id === d.platform) || {};
@@ -377,6 +386,7 @@ function openDetail(id) {
       '<div id="histInfo"></div>' +
       '<div class="actions"><a class="btn main" href="' + esc(safeUrl(d.url) || '#') + '" target="_blank" rel="noopener noreferrer">Im Store öffnen</a>' +
       '<button class="btn" data-star="' + esc(d.id) + '">' + (state.wish[d.id] ? '★ Gemerkt' : '☆ Merken') + '</button></div>' +
+      '<a class="btn yt" href="' + esc(trailerUrl(d)) + '" target="_blank" rel="noopener noreferrer"><b>▶</b>Trailer auf YouTube ansehen</a>' +
     '</div>';
   presentSheet();
   loadHistory(d);
