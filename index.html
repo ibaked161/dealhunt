@@ -85,6 +85,8 @@ nav button.on{color:var(--teal)}
 .actions{display:flex;gap:10px;margin-top:18px}
 .btn{flex:1;text-align:center;padding:13px;border-radius:14px;font-weight:700;font-size:15px;text-decoration:none;border:1px solid var(--line);background:#10141b;color:var(--text);cursor:pointer}
 .btn.main{background:var(--teal);border-color:var(--teal);color:#0b0d12}
+.dlc{display:inline-block;align-self:flex-start;font-size:10px;font-weight:800;padding:2px 7px;border-radius:6px;background:rgba(139,92,246,.18);color:#c4b5fd;border:1px solid rgba(139,92,246,.45);letter-spacing:.3px}
+.mine{color:var(--green);font-weight:700}
 .own{position:absolute;left:8px;top:calc(8px + 22px);font-size:10px;font-weight:800;padding:3px 7px;border-radius:6px;background:rgba(11,13,18,.85);color:var(--green);border:1px solid rgba(74,222,128,.5)}
 .card.owned .img{opacity:.45}
 .field{margin-top:14px}
@@ -94,6 +96,7 @@ nav button.on{color:var(--teal)}
 .field .note{margin-top:6px}
 .okmsg{color:var(--green)}
 .errmsg{color:#fbbf24}
+.more[hidden]{display:none!important}
 .more{display:block;margin:0 auto 20px;padding:10px 22px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--text);font-weight:600;cursor:pointer}
 </style>
 </head>
@@ -102,6 +105,11 @@ nav button.on{color:var(--teal)}
   <h1>Deal<span>Hunt</span></h1>
   <input class="search" id="q" type="search" placeholder="Spiel suchen …" autocomplete="off">
   <div class="row" id="plats"></div>
+  <div class="row" id="kinds">
+    <button class="chip" data-kind="game">🎮 Spiele</button>
+    <button class="chip" data-kind="dlc">🧩 DLCs</button>
+    <button class="chip" data-kind="all">Alles</button>
+  </div>
   <div class="row">
     <button class="chip" data-min="0">Alle Rabatte</button>
     <button class="chip" data-min="50">ab 50 %</button>
@@ -123,6 +131,7 @@ nav button.on{color:var(--teal)}
 <div class="sheet" id="sheet"><button class="x" data-close aria-label="Schließen">✕</button><div class="panel" id="panel"></div></div>
 <nav>
   <button data-tab="deals" class="on"><span class="i">🏷️</span>Angebote</button>
+  <button data-tab="mydlc" id="tabMyDlc" style="display:none"><span class="i">🧩</span>Meine DLCs</button>
   <button data-tab="wish"><span class="i">⭐</span>Merkliste</button>
   <button data-tab="reload"><span class="i">🔄</span>Aktualisieren</button>
   <button data-tab="acc"><span class="i">👤</span>Konten</button>
@@ -145,7 +154,7 @@ const state = {
   plats: new Set(store.get('dh_plats2', ALL)),
   min: store.get('dh_min', 0), sort: store.get('dh_sort', 'discount'),
   wish: store.get('dh_wish', {}), tab: 'deals', q: '', shown: 60,
-  acc: store.get('dh_acc', { steam: '', ps: '' }), owned: store.get('dh_owned', {}), hideOwn: store.get('dh_hideown', false),
+  acc: store.get('dh_acc', { steam: '', ps: '' }), owned: store.get('dh_owned', {}), hideOwn: store.get('dh_hideown', false), kind: store.get('dh_kind', 'game'),
 };
 
 // ---------- Eigene Spiele (Steam-Bibliothek, PlayStation: Spiele mit Trophäen) ----------
@@ -155,18 +164,31 @@ let ownCache = null;
 function ownIndex() {
   if (ownCache) return ownCache;
   const steam = new Set(state.owned.steam?.ids || []);
-  const ps = [...new Set((state.owned.ps?.names || []).map(norm).filter(n => n.length >= 4))];
-  return (ownCache = { steam, ps, memo: new Map() });
+  const names = list => [...new Set((list || []).map(norm).filter(n => n.length >= 4))];
+  return (ownCache = { steam, steamNames: names(state.owned.steam?.names), ps: names(state.owned.ps?.names), memo: new Map(), dmemo: new Map() });
+}
+const kindOf = d => d.kind === 'dlc' ? 'dlc' : 'game';
+// Name passt zu einem Spiel aus der Liste (gleich oder Titel beginnt damit, aber keine Fortsetzung wie „… 2“)
+const nameMatch = (t, list) => list.some(n => t === n || (t.startsWith(n + ' ') && !/^(\d|ii\b|iii\b|iv\b|v\b|vi\b|zero\b|remake\b)/.test(t.slice(n.length + 1))));
+// DLC für ein Spiel, das du besitzt bzw. gespielt hast
+function dlcForMine(d) {
+  if (kindOf(d) !== 'dlc') return false;
+  const o = ownIndex();
+  const list = d.platform === 'steam' ? o.steamNames : d.platform === 'ps' ? o.ps : [];
+  if (!list.length) return false;
+  if (!o.dmemo.has(d.id)) o.dmemo.set(d.id, nameMatch(norm(d.title), list));
+  return o.dmemo.get(d.id);
 }
 function ownedKind(d) {
   const o = ownIndex();
+  if (kindOf(d) === 'dlc') return '';
   if (d.platform === 'steam') return o.steam.has(d.id) ? 'Besitzt du' : '';
   if (d.platform !== 'ps' || !o.ps.length) return '';
   if (o.memo.has(d.id)) return o.memo.get(d.id);
   const t = norm(d.title);
   // Treffer, wenn der Spielname gleich ist oder der Angebotstitel damit beginnt (z. B. „… Deluxe Edition“),
   // aber nicht bei Fortsetzungen wie „Dead Island 2“ zu „Dead Island“
-  const hit = o.ps.some(n => t === n || (t.startsWith(n + ' ') && !/^(\d|ii\b|iii\b|iv\b|v\b|vi\b|zero\b|remake\b)/.test(t.slice(n.length + 1))));
+  const hit = nameMatch(t, o.ps);
   const r = hit ? 'Gespielt' : '';
   o.memo.set(d.id, r);
   return r;
@@ -178,10 +200,12 @@ async function loadOwned(force) {
     const user = (state.acc[p] || '').trim();
     if (!user) { delete state.owned[p]; continue; }
     const cur = state.owned[p];
-    if (!force && cur && !cur.error && cur.user === user && Date.now() - cur.t < 12 * 3600e3) continue;
+    const stale = !cur || cur.error || cur.user !== user || !cur.names || Date.now() - cur.t > 12 * 3600e3;
+    if (!force && !stale) continue;
+    const refetch = force || (cur && !cur.names); // ältere Speicherstände ohne Spielnamen neu laden
     jobs.push((async () => {
       try {
-        const r = await fetch(API + '/api/owned?platform=' + p + '&user=' + encodeURIComponent(user) + (force ? '&fresh=1' : ''), { cache: force ? 'reload' : 'default' });
+        const r = await fetch(API + '/api/owned?platform=' + p + '&user=' + encodeURIComponent(user) + (refetch ? '&fresh=1' : ''), { cache: refetch ? 'reload' : 'default' });
         const j = await r.json();
         state.owned[p] = j.error ? { user, t: Date.now(), error: j.error } : { user, t: Date.now(), ids: j.ids, names: j.names };
       } catch { state.owned[p] = { user, t: Date.now(), error: 'Server nicht erreichbar' }; }
@@ -203,7 +227,7 @@ function accStatus(p) {
 function openAccounts() {
   $('#panel').innerHTML = '<div class="grab"></div><div class="pbody" style="margin-top:0;padding-top:30px">' +
     '<div class="ptitle">Deine Konten</div>' +
-    '<div class="pmeta">Spiele, die du schon hast, werden in den Angeboten markiert und lassen sich ausblenden. Die Namen bleiben nur auf diesem Gerät gespeichert.</div>' +
+    '<div class="pmeta">Spiele, die du schon hast, werden markiert und lassen sich ausblenden. Unter „Meine DLCs“ siehst du reduzierte Erweiterungen für deine Spiele. Die Namen bleiben nur auf diesem Gerät gespeichert.</div>' +
     '<div class="field"><label for="accSteam">Steam</label><input id="accSteam" placeholder="Name aus steamcommunity.com/id/… oder Steam-ID" value="' + esc(state.acc.steam) + '" autocomplete="off" autocapitalize="off" spellcheck="false">' +
       '<div class="note">Dein Profil muss bei „Spieldetails“ auf <b>Öffentlich</b> stehen.</div><div id="stSteam">' + accStatus('steam') + '</div></div>' +
     '<div class="field"><label for="accPs">PlayStation</label><input id="accPs" placeholder="PSN-Online-ID" value="' + esc(state.acc.ps) + '" autocomplete="off" autocapitalize="off" spellcheck="false">' +
@@ -234,6 +258,11 @@ function renderChips() {
   document.querySelectorAll('[data-min]').forEach(b => b.classList.toggle('on', Number(b.dataset.min) === state.min));
   if (![...$('#sort').options].some(o => o.value === state.sort)) state.sort = 'discount';
   $('#sort').value = state.sort;
+  document.querySelectorAll('[data-kind]').forEach(b => b.classList.toggle('on', b.dataset.kind === state.kind));
+  $('#kinds').style.display = state.tab === 'deals' ? '' : 'none';
+  const hasAcc = !!(state.owned.steam?.names || state.owned.ps?.names);
+  $('#tabMyDlc').style.display = hasAcc ? '' : 'none';
+  if (!hasAcc && state.tab === 'mydlc') state.tab = 'deals';
   const ho = $('#hideOwn');
   ho.style.display = (state.owned.steam?.ids || state.owned.ps?.names) ? '' : 'none';
   ho.classList.toggle('on', !!state.hideOwn);
@@ -241,7 +270,9 @@ function renderChips() {
 
 function filtered() {
   const q = state.q.trim().toLowerCase();
-  let list = state.tab === 'wish' ? Object.values(state.wish).map(w => state.all.find(d => d.id === w.id) || { ...w, gone: true }) : state.all;
+  let list = state.tab === 'wish' ? Object.values(state.wish).map(w => state.all.find(d => d.id === w.id) || { ...w, gone: true })
+    : state.tab === 'mydlc' ? state.all.filter(dlcForMine)
+    : state.all.filter(d => state.kind === 'all' || kindOf(d) === state.kind);
   list = list.filter(d => (state.tab === 'wish' || state.plats.has(d.platform)) && (d.gone || d.discount >= state.min) && (!q || d.title.toLowerCase().includes(q))
     && !(state.hideOwn && state.tab !== 'wish' && ownedKind(d)));
   const s = state.sort;
@@ -263,7 +294,9 @@ function card(d) {
     '<span class="badge" style="background:' + p.color + '">' + esc(p.name) + '</span>' +
     (own ? '<span class="own">✓ ' + own + '</span>' : '') +
     (d.gone ? '' : '<span class="pct">-' + (Number(d.discount) || 0) + '%</span>') +
-    '<div class="body"><div class="title">' + esc(d.title) + '</div>' +
+    '<div class="body">' + (kindOf(d) === 'dlc' ? '<span class="dlc">DLC' + (d.type && d.type !== 'Add-on' ? ' · ' + esc(d.type) : '') + '</span>' : '') +
+    '<div class="title">' + esc(d.title) + '</div>' +
+    (dlcForMine(d) ? '<div class="ends mine">✓ Für dein Spiel</div>' : '') +
     (d.gone ? '<div class="ends">Gerade nicht im Angebot</div>' :
       '<div class="prices"><span class="price">' + eur(d.price) + '</span><span class="old">' + eur(d.oldPrice) + '</span></div>' +
       (d.plus ? '<div class="ends"><span class="plus">' + esc(d.plus) + (d.plusPrice != null ? ': ' + eur(d.plusPrice) : '') + '</span></div>' : '') +
@@ -276,11 +309,11 @@ function render() {
   const list = filtered();
   const shown = list.slice(0, state.shown);
   $('#grid').innerHTML = shown.map(card).join('') ||
-    '<div class="empty">' + (state.tab === 'wish' ? 'Noch nichts gemerkt. Tippe auf ☆ bei einem Angebot.' : 'Keine Angebote gefunden.') + '</div>';
+    '<div class="empty">' + (state.tab === 'wish' ? 'Noch nichts gemerkt. Tippe auf ☆ bei einem Angebot.' : state.tab === 'mydlc' ? 'Gerade keine reduzierten DLCs für deine Spiele.' : 'Keine Angebote gefunden.') + '</div>';
   $('#more').hidden = list.length <= state.shown;
   const errs = Object.entries(state.errors).map(([p, e]) => '<span class="warn">' + (PLATFORMS.find(x => x.id === p)?.name || p) + ': ' + esc(e) + '</span>');
   loadPsEnds(shown);
-  $('#status').innerHTML = '<b>' + list.length + '</b> ' + (state.tab === 'wish' ? 'gemerkt' : 'Angebote') + (errs.length ? ' · ' + errs.join(' · ') : '');
+  $('#status').innerHTML = '<b>' + list.length + '</b> ' + (state.tab === 'wish' ? 'gemerkt' : state.tab === 'mydlc' ? 'DLC-Angebote für deine Spiele' : 'Angebote') + (errs.length ? ' · ' + errs.join(' · ') : '');
 }
 
 const psEndAsked = new Set();
@@ -336,6 +369,8 @@ function openDetail(id) {
       (d.gone ? '<div class="note">Gerade nicht im Angebot.</div>' :
         '<div class="bigprice"><span class="price">' + eur(d.price) + '</span><span class="old">' + eur(d.oldPrice) + '</span><span class="pct" style="position:static">-' + (Number(d.discount) || 0) + '%</span></div>') +
       (ownedKind(d) ? '<span class="tag">✓ ' + ownedKind(d) + '</span>' : '') +
+      (kindOf(d) === 'dlc' ? '<span class="tag" style="background:rgba(139,92,246,.18);color:#c4b5fd">DLC' + (d.type && d.type !== 'Add-on' ? ' · ' + esc(d.type) : '') + '</span>' : '') +
+      (dlcForMine(d) ? '<span class="tag">✓ Für ein Spiel, das du hast</span>' : '') +
       (d.plus ? '<span class="tag y">' + esc(d.plus) + (d.plusPrice != null ? ': ' + eur(d.plusPrice) : '') + '</span>' : '') +
       '<div id="histTags"></div>' +
       '<div class="h3">Preisverlauf</div><div class="chart" id="chart"><div class="note" style="padding:30px 0;text-align:center">Lade Preisverlauf …</div></div>' +
@@ -467,6 +502,8 @@ document.addEventListener('click', e => {
     store.set('dh_plats2', [...state.plats]); state.shown = 60; render(); return;
   }
   if (e.target.closest('[data-accsave]')) { saveAccounts(); return; }
+  const kb = e.target.closest('[data-kind]');
+  if (kb) { state.kind = kb.dataset.kind; store.set('dh_kind', state.kind); state.shown = 60; render(); window.scrollTo(0, 0); return; }
   if (e.target.closest('[data-hideown]')) { state.hideOwn = !state.hideOwn; store.set('dh_hideown', state.hideOwn); state.shown = 60; render(); return; }
   const mb = e.target.closest('[data-min]');
   if (mb) { state.min = Number(mb.dataset.min); store.set('dh_min', state.min); state.shown = 60; render(); return; }
@@ -485,11 +522,14 @@ $('#sort').onchange = e => { state.sort = e.target.value; store.set('dh_sort', s
 // Zoomen verhindern (iOS ignoriert teils user-scalable=no)
 ['gesturestart', 'gesturechange', 'gestureend'].forEach(ev => document.addEventListener(ev, e => e.preventDefault(), { passive: false }));
 document.addEventListener('touchmove', e => { if (e.touches.length > 1) e.preventDefault(); }, { passive: false });
-let lastTap = 0;
+// Doppeltipp-Zoom nur blockieren, wenn zweimal schnell auf dieselbe Stelle getippt wird
+let lastTap = { t: 0, x: 0, y: 0 };
 document.addEventListener('touchend', e => {
+  const p = e.changedTouches[0] || { clientX: 0, clientY: 0 };
   const now = Date.now();
-  if (now - lastTap < 300 && !e.target.closest('input, select')) e.preventDefault();
-  lastTap = now;
+  const same = Math.abs(p.clientX - lastTap.x) < 25 && Math.abs(p.clientY - lastTap.y) < 25;
+  if (now - lastTap.t < 300 && same && !e.target.closest('input, select, button, a')) e.preventDefault();
+  lastTap = { t: now, x: p.clientX, y: p.clientY };
 }, { passive: false });
 load(false);
 </script>
