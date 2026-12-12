@@ -49,6 +49,33 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:rgba(11,13,18
 nav button{flex:1;background:none;border:0;color:var(--muted);padding:10px 0 12px;font-size:11px;font-weight:600;cursor:pointer}
 nav button .i{display:block;font-size:21px;margin-bottom:2px}
 nav button.on{color:var(--teal)}
+.sheet{position:fixed;inset:0;z-index:20;display:none;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.6);backdrop-filter:blur(4px)}
+.sheet.open{display:flex}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:22px 22px 0 0;width:100%;max-width:560px;max-height:92vh;overflow-y:auto;padding:0 0 calc(18px + env(safe-area-inset-bottom));animation:up .22s ease-out}
+@keyframes up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
+@media(min-width:700px){.sheet{align-items:center}.panel{border-radius:22px}}
+.hero{position:relative;height:190px;background:#1d2230 center/cover no-repeat}
+.hero::after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 40%,var(--card))}
+.x{position:absolute;top:12px;right:12px;z-index:2;width:34px;height:34px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:18px;cursor:pointer}
+.pbody{padding:0 18px;margin-top:-30px;position:relative;z-index:1}
+.ptitle{font-size:20px;font-weight:800;line-height:1.2;margin:6px 0 4px}
+.pmeta{color:var(--muted);font-size:13px}
+.bigprice{display:flex;align-items:baseline;gap:10px;margin:12px 0 4px}
+.bigprice .price{font-size:28px}
+.bigprice .old{font-size:15px}
+.tag{display:inline-block;margin:6px 6px 0 0;padding:4px 9px;border-radius:8px;font-size:12px;font-weight:700;background:#1f2a24;color:var(--green)}
+.tag.y{background:#2a2614;color:#facc15}
+.h3{font-size:14px;font-weight:700;margin:20px 0 8px;color:var(--text)}
+.chart{background:#10141b;border:1px solid var(--line);border-radius:14px;padding:10px 8px 6px}
+.chart svg{display:block;width:100%;height:auto}
+.note{color:var(--muted);font-size:12.5px;margin-top:8px;line-height:1.45}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.stat{background:#10141b;border:1px solid var(--line);border-radius:12px;padding:9px 11px}
+.stat b{display:block;font-size:16px}
+.stat span{font-size:11.5px;color:var(--muted)}
+.actions{display:flex;gap:10px;margin-top:18px}
+.btn{flex:1;text-align:center;padding:13px;border-radius:14px;font-weight:700;font-size:15px;text-decoration:none;border:1px solid var(--line);background:#10141b;color:var(--text);cursor:pointer}
+.btn.main{background:var(--teal);border-color:var(--teal);color:#0b0d12}
 .more{display:block;margin:0 auto 20px;padding:10px 22px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--text);font-weight:600;cursor:pointer}
 </style>
 </head>
@@ -72,6 +99,7 @@ nav button.on{color:var(--teal)}
 <div class="status" id="status">Lade Angebote …</div>
 <div class="grid" id="grid"></div>
 <button class="more" id="more" hidden>Mehr anzeigen</button>
+<div class="sheet" id="sheet"><div class="panel" id="panel"></div></div>
 <nav>
   <button data-tab="deals" class="on"><span class="i">🏷️</span>Angebote</button>
   <button data-tab="wish"><span class="i">⭐</span>Merkliste</button>
@@ -122,7 +150,7 @@ function filtered() {
 function card(d) {
   const p = PLATFORMS.find(x => x.id === d.platform) || {};
   const ends = d.ends ? 'bis ' + new Date(d.ends).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) : '';
-  return '<a class="card" data-p="' + d.platform + '" href="' + esc(d.url) + '" target="_blank" rel="noopener">' +
+  return '<a class="card" data-id="' + esc(d.id) + '" data-p="' + d.platform + '" href=""' + esc(d.url) + '" target="_blank" rel="noopener">' +
     '<div class="img" style="background-image:url(\'' + esc(d.image) + '\')"></div>' +
     '<span class="badge" style="background:' + p.color + '">' + esc(p.name) + '</span>' +
     (d.gone ? '' : '<span class="pct">-' + d.discount + '%</span>') +
@@ -181,15 +209,107 @@ async function load(fresh) {
   render();
 }
 
+// ---------- Detailansicht mit Preisverlauf ----------
+const findDeal = id => state.all.find(x => x.id === id) || (state.wish[id] ? { ...state.wish[id], gone: true } : null);
+const dmy = s => new Date(s).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+
+function openDetail(id) {
+  const d = findDeal(id); if (!d) return;
+  const p = PLATFORMS.find(x => x.id === d.platform) || {};
+  $('#panel').innerHTML =
+    '<div class="hero" style="background-image:url(\'' + esc(d.image) + '\')"><button class="x" data-close>✕</button></div>' +
+    '<div class="pbody">' +
+      '<span class="badge" style="position:static;display:inline-block;background:' + p.color + '">' + esc(p.name) + '</span>' +
+      '<div class="ptitle">' + esc(d.title) + '</div>' +
+      '<div class="pmeta">' + [d.consoles || '', d.ends ? 'Angebot bis ' + dmy(d.ends) : ''].filter(Boolean).join(' · ') + '</div>' +
+      (d.gone ? '<div class="note">Gerade nicht im Angebot.</div>' :
+        '<div class="bigprice"><span class="price">' + eur(d.price) + '</span><span class="old">' + eur(d.oldPrice) + '</span><span class="pct" style="position:static">-' + d.discount + '%</span></div>') +
+      (d.plus ? '<span class="tag y">' + esc(d.plus) + (d.plusPrice != null ? ': ' + eur(d.plusPrice) : '') + '</span>' : '') +
+      '<div id="histTags"></div>' +
+      '<div class="h3">Preisverlauf</div><div class="chart" id="chart"><div class="note" style="padding:30px 0;text-align:center">Lade Preisverlauf …</div></div>' +
+      '<div id="histInfo"></div>' +
+      '<div class="actions"><a class="btn main" href="' + esc(d.url) + '" target="_blank" rel="noopener">Im Store öffnen</a>' +
+      '<button class="btn" data-star="' + esc(d.id) + '">' + (state.wish[d.id] ? '★ Gemerkt' : '☆ Merken') + '</button></div>' +
+    '</div>';
+  $('#sheet').classList.add('open');
+  document.body.style.overflow = 'hidden';
+  loadHistory(d);
+}
+function closeDetail() { $('#sheet').classList.remove('open'); document.body.style.overflow = ''; }
+
+async function loadHistory(d) {
+  let h = {};
+  try { h = await (await fetch(API + '/api/history?id=' + encodeURIComponent(d.id))).json(); } catch {}
+  if (!$('#sheet').classList.contains('open')) return;
+  const pts = (h.points || []).slice();
+  // heutigen Preis ergänzen, falls noch nicht gespeichert
+  const day = new Date().toISOString().slice(0, 10);
+  if (!d.gone && !pts.some(x => x.day === day)) pts.push({ day, price: d.price, oldPrice: d.oldPrice });
+  $('#chart').innerHTML = chartSvg(pts, d.oldPrice);
+  const prices = pts.map(x => x.price);
+  const low = prices.length ? Math.min(...prices) : null, high = prices.length ? Math.max(...prices) : null;
+  const tags = [];
+  if (!d.gone && low != null && pts.length > 1 && d.price <= low) tags.push('<span class="tag">Günstigster Preis seit Aufzeichnung</span>');
+  if (!d.gone && h.lowest30 != null && d.price <= h.lowest30) tags.push('<span class="tag">Bestpreis der letzten 30 Tage</span>');
+  $('#histTags').innerHTML = tags.join('');
+  const stats = [];
+  if (low != null) stats.push('<div class="stat"><b>' + eur(low) + '</b><span>Tiefstpreis (aufgezeichnet)</span></div>');
+  if (high != null) stats.push('<div class="stat"><b>' + eur(high) + '</b><span>Höchstpreis (aufgezeichnet)</span></div>');
+  if (h.lowest30 != null) stats.push('<div class="stat"><b>' + eur(h.lowest30) + '</b><span>Tiefstpreis letzte 30 Tage (Sony)</span></div>');
+  if (h.launchPrice != null) stats.push('<div class="stat"><b>' + eur(h.launchPrice) + '</b><span>Startpreis' + (h.launchDate ? ' (' + dmy(h.launchDate) + ')' : '') + '</span></div>');
+  else if (d.oldPrice != null) stats.push('<div class="stat"><b>' + eur(d.oldPrice) + '</b><span>Normalpreis</span></div>');
+  const since = pts[0]?.day;
+  $('#histInfo').innerHTML = '<div class="stats">' + stats.join('') + '</div>' +
+    '<div class="note">' + (pts.length < 2
+      ? 'DealHunt zeichnet die Preise seit ' + (since ? dmy(since) : 'heute') + ' täglich auf – die Kurve füllt sich mit jedem Tag.'
+      : 'Aufgezeichnet seit ' + dmy(since) + ' (' + pts.length + ' Tage mit Preis).') + '</div>';
+}
+
+function chartSvg(pts, normal) {
+  const W = 340, H = 150, L = 44, R = 8, T = 10, B = 22;
+  if (!pts.length) return '<div class="note" style="padding:30px 0;text-align:center">Noch keine Daten.</div>';
+  const vals = pts.map(x => x.price).concat(normal != null ? [normal] : []);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (hi - lo < 1) { hi += 1; lo = Math.max(0, lo - 1); }
+  const pad = (hi - lo) * 0.1; lo = Math.max(0, lo - pad); hi += pad;
+  const t0 = Date.parse(pts[0].day), t1 = Date.parse(pts[pts.length - 1].day);
+  const span = Math.max(t1 - t0, 86400000);
+  const X = day => pts.length === 1 ? L + (W - L - R) / 2 : L + (Date.parse(day) - t0) / span * (W - L - R);
+  const Y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  let path = '';
+  pts.forEach((p, i) => { const x = X(p.day), y = Y(p.price); path += i ? ' H' + x.toFixed(1) + ' V' + y.toFixed(1) : 'M' + x.toFixed(1) + ' ' + y.toFixed(1); });
+  const lastX = X(pts[pts.length - 1].day);
+  const area = path + ' V' + (H - B) + ' H' + X(pts[0].day).toFixed(1) + ' Z';
+  const ticks = [lo, (lo + hi) / 2, hi].map(v => '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(v).toFixed(1) + '" y2="' + Y(v).toFixed(1) + '" stroke="#232938" stroke-width="1"/>' +
+    '<text x="' + (L - 6) + '" y="' + (Y(v) + 4).toFixed(1) + '" text-anchor="end" font-size="10" fill="#8a93a6">' + v.toFixed(v < 10 ? 2 : 0).replace('.', ',') + ' €</text>').join('');
+  const normalLine = normal != null ? '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + Y(normal).toFixed(1) + '" y2="' + Y(normal).toFixed(1) + '" stroke="#8a93a6" stroke-dasharray="4 4" stroke-width="1"/>' +
+    '<text x="' + (W - R) + '" y="' + (Y(normal) - 4).toFixed(1) + '" text-anchor="end" font-size="10" fill="#8a93a6">Normalpreis</text>' : '';
+  const dots = pts.map(p => '<circle cx="' + X(p.day).toFixed(1) + '" cy="' + Y(p.price).toFixed(1) + '" r="' + (pts.length > 30 ? 0 : 3) + '" fill="#2dd4bf"/>').join('');
+  const fmt = s => new Date(s).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' });
+  const xl = '<text x="' + L + '" y="' + (H - 6) + '" font-size="10" fill="#8a93a6">' + fmt(pts[0].day) + '</text>' +
+    (pts.length > 1 ? '<text x="' + (W - R) + '" y="' + (H - 6) + '" text-anchor="end" font-size="10" fill="#8a93a6">' + fmt(pts[pts.length - 1].day) + '</text>' : '');
+  return '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Preisverlauf">' +
+    '<defs><linearGradient id="fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2dd4bf" stop-opacity=".35"/><stop offset="1" stop-color="#2dd4bf" stop-opacity="0"/></linearGradient></defs>' +
+    ticks + normalLine + (pts.length > 1 ? '<path d="' + area + '" fill="url(#fill)"/>' : '') +
+    '<path d="' + path + '" fill="none" stroke="#2dd4bf" stroke-width="2.5" stroke-linejoin="round"/>' + dots + xl + '</svg>';
+}
+
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDetail(); });
+
 document.addEventListener('click', e => {
+  if (e.target.closest('[data-close]') || e.target.id === 'sheet') { closeDetail(); return; }
   const star = e.target.closest('[data-star]');
   if (star) {
     e.preventDefault();
     const id = star.dataset.star;
     if (state.wish[id]) delete state.wish[id];
     else { const d = state.all.find(x => x.id === id); if (d) state.wish[id] = { id, title: d.title, platform: d.platform, image: d.image, url: d.url }; }
-    store.set('dh_wish', state.wish); render(); return;
+    store.set('dh_wish', state.wish); render();
+    if ($('#sheet').classList.contains('open') && star.classList.contains('btn')) star.textContent = state.wish[id] ? '★ Gemerkt' : '☆ Merken';
+    return;
   }
+  const cardEl = e.target.closest('.card[data-id]');
+  if (cardEl) { e.preventDefault(); openDetail(cardEl.dataset.id); return; }
   const pb = e.target.closest('[data-p]');
   if (pb && pb.tagName === 'BUTTON') {
     const p = pb.dataset.p;

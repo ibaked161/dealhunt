@@ -17,6 +17,7 @@ DealHunt sammelt die aktuellen Rabatte aus den offiziellen Stores und zeigt sie 
 - **Sortierung** nach Rabatt, Preis, Name oder „endet bald“
 - **Enddatum** der Angebote, wo der Store es verrät
 - **PS-Plus-Hinweise:** Mitgliederpreis mit Extra-Rabatt oder „In PS Plus Extra/Premium enthalten“
+- **Preisverlauf:** Tippen auf ein Spiel zeigt die Preiskurve, Tiefst- und Höchstpreis – bei PlayStation zusätzlich Sonys Tiefstpreis der letzten 30 Tage
 - **Merkliste** ⭐ – wird lokal auf deinem Gerät gespeichert
 - Ein Tipp auf ein Spiel öffnet es direkt im jeweiligen Store
 - Kein Konto, keine Anmeldung, keine Werbung
@@ -32,7 +33,7 @@ DealHunt sammelt die aktuellen Rabatte aus den offiziellen Stores und zeigt sie 
 DealHunt besteht aus zwei Teilen:
 
 - **Die App** – dieses Repo: eine einzige [`index.html`](index.html) mit Oberfläche, Filtern, Suche und Merkliste, gehostet über **GitHub Pages**.
-- **Ein kleiner Daten-Dienst** auf Cloudflare, der die aktuellen Angebote aus den Stores abruft, aufbereitet und 3 Stunden zwischenspeichert. Browser dürfen die Store-Seiten aus Sicherheitsgründen (CORS) nicht direkt abfragen, deshalb läuft dieser Schritt auf dem Server.
+- **Ein kleiner Daten-Dienst** auf Cloudflare, der die aktuellen Angebote aus den Stores abruft, aufbereitet, 3 Stunden zwischenspeichert und einmal täglich alle Preise für den Preisverlauf speichert. Browser dürfen die Store-Seiten aus Sicherheitsgründen (CORS) nicht direkt abfragen, deshalb läuft dieser Schritt auf dem Server.
 
 Alle Preise gelten für den **deutschen Store in Euro**. Es werden keine Konten, Passwörter oder API-Schlüssel benötigt.
 
