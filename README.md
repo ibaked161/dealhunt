@@ -18,6 +18,7 @@ DealHunt sammelt die aktuellen Rabatte aus den offiziellen Stores und zeigt sie 
 - **Enddatum** der Angebote, wo der Store es verrät
 - **PS-Plus-Hinweise:** Mitgliederpreis mit Extra-Rabatt oder „In PS Plus Extra/Premium enthalten“
 - **Preisverlauf:** Tippen auf ein Spiel zeigt die Preiskurve, Tiefst- und Höchstpreis – bei PlayStation zusätzlich Sonys Tiefstpreis der 30 Tage vor dem Angebot (zeigt, ob der Rabatt echt ist)
+- **Eigene Spiele erkennen:** Steam-Name und PSN-Online-ID eingeben – Spiele aus deiner Steam-Bibliothek und PlayStation-Spiele, die du schon gespielt hast, werden markiert und lassen sich ausblenden
 - **Merkliste** ⭐ – wird lokal auf deinem Gerät gespeichert
 - Ein Tipp auf ein Spiel öffnet es direkt im jeweiligen Store
 - Kein Konto, keine Anmeldung, keine Werbung

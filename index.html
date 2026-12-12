@@ -83,6 +83,15 @@ nav button.on{color:var(--teal)}
 .actions{display:flex;gap:10px;margin-top:18px}
 .btn{flex:1;text-align:center;padding:13px;border-radius:14px;font-weight:700;font-size:15px;text-decoration:none;border:1px solid var(--line);background:#10141b;color:var(--text);cursor:pointer}
 .btn.main{background:var(--teal);border-color:var(--teal);color:#0b0d12}
+.own{position:absolute;left:8px;top:calc(8px + 22px);font-size:10px;font-weight:800;padding:3px 7px;border-radius:6px;background:rgba(11,13,18,.85);color:var(--green);border:1px solid rgba(74,222,128,.5)}
+.card.owned .img{opacity:.45}
+.field{margin-top:14px}
+.field label{display:block;font-size:13px;font-weight:700;margin-bottom:6px}
+.field input{width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:#10141b;color:var(--text);font-size:16px;outline:none}
+.field input:focus{border-color:var(--teal)}
+.field .note{margin-top:6px}
+.okmsg{color:var(--green)}
+.errmsg{color:#fbbf24}
 .more{display:block;margin:0 auto 20px;padding:10px 22px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--text);font-weight:600;cursor:pointer}
 </style>
 </head>
@@ -95,6 +104,7 @@ nav button.on{color:var(--teal)}
     <button class="chip" data-min="0">Alle Rabatte</button>
     <button class="chip" data-min="50">ab 50 %</button>
     <button class="chip" data-min="75">ab 75 %</button>
+    <button class="chip" id="hideOwn" data-hideown>Eigene ausblenden</button>
     <select class="chip" id="sort">
       <option value="discount">Sortieren: Rabatt</option>
       <option value="price">Sortieren: Preis</option>
@@ -111,6 +121,7 @@ nav button.on{color:var(--teal)}
   <button data-tab="deals" class="on"><span class="i">🏷️</span>Angebote</button>
   <button data-tab="wish"><span class="i">⭐</span>Merkliste</button>
   <button data-tab="reload"><span class="i">🔄</span>Aktualisieren</button>
+  <button data-tab="acc"><span class="i">👤</span>Konten</button>
 </nav>
 <script>
 const API = 'https://dealhunt.bakershai.workers.dev';
@@ -130,7 +141,82 @@ const state = {
   plats: new Set(store.get('dh_plats2', ALL)),
   min: store.get('dh_min', 0), sort: store.get('dh_sort', 'discount'),
   wish: store.get('dh_wish', {}), tab: 'deals', q: '', shown: 60,
+  acc: store.get('dh_acc', { steam: '', ps: '' }), owned: store.get('dh_owned', {}), hideOwn: store.get('dh_hideown', false),
 };
+
+// ---------- Eigene Spiele (Steam-Bibliothek, PlayStation: Spiele mit Trophäen) ----------
+const norm = t => String(t || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[™®©]/g, '')
+  .replace(/\b(ps4|ps5|playstation ?[45]?)\b/g, ' ').replace(/[^a-z0-9]+/g, ' ').trim();
+let ownCache = null;
+function ownIndex() {
+  if (ownCache) return ownCache;
+  const steam = new Set(state.owned.steam?.ids || []);
+  const ps = [...new Set((state.owned.ps?.names || []).map(norm).filter(n => n.length >= 4))];
+  return (ownCache = { steam, ps, memo: new Map() });
+}
+function ownedKind(d) {
+  const o = ownIndex();
+  if (d.platform === 'steam') return o.steam.has(d.id) ? 'Besitzt du' : '';
+  if (d.platform !== 'ps' || !o.ps.length) return '';
+  if (o.memo.has(d.id)) return o.memo.get(d.id);
+  const t = norm(d.title);
+  // Treffer, wenn der Spielname gleich ist oder der Angebotstitel damit beginnt (z. B. „… Deluxe Edition“),
+  // aber nicht bei Fortsetzungen wie „Dead Island 2“ zu „Dead Island“
+  const hit = o.ps.some(n => t === n || (t.startsWith(n + ' ') && !/^(\d|ii\b|iii\b|iv\b|v\b|vi\b|zero\b|remake\b)/.test(t.slice(n.length + 1))));
+  const r = hit ? 'Gespielt' : '';
+  o.memo.set(d.id, r);
+  return r;
+}
+
+async function loadOwned(force) {
+  const jobs = [];
+  for (const p of ['steam', 'ps']) {
+    const user = (state.acc[p] || '').trim();
+    if (!user) { delete state.owned[p]; continue; }
+    const cur = state.owned[p];
+    if (!force && cur && !cur.error && cur.user === user && Date.now() - cur.t < 12 * 3600e3) continue;
+    jobs.push((async () => {
+      try {
+        const r = await fetch(API + '/api/owned?platform=' + p + '&user=' + encodeURIComponent(user) + (force ? '&fresh=1' : ''), { cache: force ? 'reload' : 'default' });
+        const j = await r.json();
+        state.owned[p] = j.error ? { user, t: Date.now(), error: j.error } : { user, t: Date.now(), ids: j.ids, names: j.names };
+      } catch { state.owned[p] = { user, t: Date.now(), error: 'Server nicht erreichbar' }; }
+    })());
+  }
+  await Promise.all(jobs);
+  store.set('dh_owned', state.owned);
+  ownCache = null;
+}
+
+function accStatus(p) {
+  const o = state.owned[p];
+  if (!state.acc[p]) return '';
+  if (!o) return '<div class="note">Wird geladen …</div>';
+  if (o.error) return '<div class="note errmsg">' + esc(o.error) + '</div>';
+  const n = p === 'steam' ? (o.ids || []).length : (o.names || []).length;
+  return '<div class="note okmsg">✓ ' + n + (p === 'steam' ? ' Spiele in deiner Bibliothek' : ' Spiele mit Trophäen gefunden') + '</div>';
+}
+function openAccounts() {
+  $('#panel').innerHTML = '<div class="grab"></div><div class="pbody" style="margin-top:0;padding-top:30px">' +
+    '<div class="ptitle">Deine Konten</div>' +
+    '<div class="pmeta">Spiele, die du schon hast, werden in den Angeboten markiert und lassen sich ausblenden. Die Namen bleiben nur auf diesem Gerät gespeichert.</div>' +
+    '<div class="field"><label for="accSteam">Steam</label><input id="accSteam" placeholder="Name aus steamcommunity.com/id/… oder Steam-ID" value="' + esc(state.acc.steam) + '" autocomplete="off" autocapitalize="off" spellcheck="false">' +
+      '<div class="note">Dein Profil muss bei „Spieldetails“ auf <b>Öffentlich</b> stehen.</div><div id="stSteam">' + accStatus('steam') + '</div></div>' +
+    '<div class="field"><label for="accPs">PlayStation</label><input id="accPs" placeholder="PSN-Online-ID" value="' + esc(state.acc.ps) + '" autocomplete="off" autocapitalize="off" spellcheck="false">' +
+      '<div class="note">Erkannt werden Spiele mit Trophäen-Fortschritt, also Spiele, die du schon gestartet hast. Deine Trophäen müssen öffentlich sein.</div><div id="stPs">' + accStatus('ps') + '</div></div>' +
+    '<div class="actions"><button class="btn main" data-accsave>Speichern</button><button class="btn" data-close>Schließen</button></div>' +
+  '</div>';
+  presentSheet();
+}
+async function saveAccounts() {
+  state.acc = { steam: $('#accSteam').value.trim(), ps: $('#accPs').value.trim() };
+  store.set('dh_acc', state.acc);
+  $('#stSteam').innerHTML = state.acc.steam ? '<div class="note">Wird geladen …</div>' : '';
+  $('#stPs').innerHTML = state.acc.ps ? '<div class="note">Wird geladen …</div>' : '';
+  await loadOwned(true);
+  if ($('#stSteam')) { $('#stSteam').innerHTML = accStatus('steam'); $('#stPs').innerHTML = accStatus('ps'); }
+  render();
+}
 const $ = s => document.querySelector(s);
 const eur = n => n == null ? '' : n.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -140,12 +226,16 @@ function renderChips() {
     PLATFORMS.map(p => '<button class="chip' + (p.soon ? ' soon' : '') + (state.plats.has(p.id) ? ' on' : '') + '" data-p="' + p.id + '">' + p.name + (p.soon ? ' · bald' : '') + '</button>').join('');
   document.querySelectorAll('[data-min]').forEach(b => b.classList.toggle('on', Number(b.dataset.min) === state.min));
   $('#sort').value = state.sort;
+  const ho = $('#hideOwn');
+  ho.style.display = (state.owned.steam?.ids || state.owned.ps?.names) ? '' : 'none';
+  ho.classList.toggle('on', !!state.hideOwn);
 }
 
 function filtered() {
   const q = state.q.trim().toLowerCase();
   let list = state.tab === 'wish' ? Object.values(state.wish).map(w => state.all.find(d => d.id === w.id) || { ...w, gone: true }) : state.all;
-  list = list.filter(d => (state.tab === 'wish' || state.plats.has(d.platform)) && (d.gone || d.discount >= state.min) && (!q || d.title.toLowerCase().includes(q)));
+  list = list.filter(d => (state.tab === 'wish' || state.plats.has(d.platform)) && (d.gone || d.discount >= state.min) && (!q || d.title.toLowerCase().includes(q))
+    && !(state.hideOwn && state.tab !== 'wish' && ownedKind(d)));
   const s = state.sort;
   return list.sort((a, b) =>
     s === 'price' ? a.price - b.price :
@@ -157,9 +247,11 @@ function filtered() {
 function card(d) {
   const p = PLATFORMS.find(x => x.id === d.platform) || {};
   const ends = d.ends ? 'bis ' + new Date(d.ends).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) : '';
-  return '<a class="card" data-id="' + esc(d.id) + '" data-p="' + d.platform + '" href=""' + esc(d.url) + '" target="_blank" rel="noopener">' +
+  const own = ownedKind(d);
+  return '<a class="card' + (own ? ' owned' : '') + '" data-id="' + esc(d.id) + '" data-p="' + d.platform + '" href=""' + esc(d.url) + '" target="_blank" rel="noopener">' +
     '<div class="img" style="background-image:url(\'' + esc(d.image) + '\')"></div>' +
     '<span class="badge" style="background:' + p.color + '">' + esc(p.name) + '</span>' +
+    (own ? '<span class="own">✓ ' + own + '</span>' : '') +
     (d.gone ? '' : '<span class="pct">-' + d.discount + '%</span>') +
     '<div class="body"><div class="title">' + esc(d.title) + '</div>' +
     (d.gone ? '<div class="ends">Gerade nicht im Angebot</div>' :
@@ -214,6 +306,7 @@ async function load(fresh) {
   }));
   state.all = results.flat();
   render();
+  if (state.acc.steam || state.acc.ps) { await loadOwned(fresh); render(); }
 }
 
 // ---------- Detailansicht mit Preisverlauf ----------
@@ -232,6 +325,7 @@ function openDetail(id) {
       '<div class="pmeta">' + [d.consoles || '', d.ends ? 'Angebot bis ' + dmy(d.ends) : ''].filter(Boolean).join(' · ') + '</div>' +
       (d.gone ? '<div class="note">Gerade nicht im Angebot.</div>' :
         '<div class="bigprice"><span class="price">' + eur(d.price) + '</span><span class="old">' + eur(d.oldPrice) + '</span><span class="pct" style="position:static">-' + d.discount + '%</span></div>') +
+      (ownedKind(d) ? '<span class="tag">✓ ' + ownedKind(d) + '</span>' : '') +
       (d.plus ? '<span class="tag y">' + esc(d.plus) + (d.plusPrice != null ? ': ' + eur(d.plusPrice) : '') + '</span>' : '') +
       '<div id="histTags"></div>' +
       '<div class="h3">Preisverlauf</div><div class="chart" id="chart"><div class="note" style="padding:30px 0;text-align:center">Lade Preisverlauf …</div></div>' +
@@ -239,12 +333,15 @@ function openDetail(id) {
       '<div class="actions"><a class="btn main" href="' + esc(d.url) + '" target="_blank" rel="noopener">Im Store öffnen</a>' +
       '<button class="btn" data-star="' + esc(d.id) + '">' + (state.wish[d.id] ? '★ Gemerkt' : '☆ Merken') + '</button></div>' +
     '</div>';
+  presentSheet();
+  loadHistory(d);
+}
+function presentSheet() {
   const panel = $('#panel');
   panel.scrollTop = 0; panel.style.transform = '';
   if (!$('#sheet').classList.contains('open')) { try { history.pushState({ sheet: 1 }, ''); } catch {} }
   $('#sheet').classList.add('open');
   document.body.style.overflow = 'hidden';
-  loadHistory(d);
 }
 // Schließen: per ✕, Tippen daneben, Escape, Zurück-Geste oder nach unten wischen
 function hideSheet() { $('#sheet').classList.remove('open'); document.body.style.overflow = ''; $('#panel').style.transform = ''; }
@@ -359,11 +456,14 @@ document.addEventListener('click', e => {
     if (!state.plats.size) state.plats = new Set(ALL);
     store.set('dh_plats2', [...state.plats]); state.shown = 60; render(); return;
   }
+  if (e.target.closest('[data-accsave]')) { saveAccounts(); return; }
+  if (e.target.closest('[data-hideown]')) { state.hideOwn = !state.hideOwn; store.set('dh_hideown', state.hideOwn); state.shown = 60; render(); return; }
   const mb = e.target.closest('[data-min]');
   if (mb) { state.min = Number(mb.dataset.min); store.set('dh_min', state.min); state.shown = 60; render(); return; }
   const tb = e.target.closest('[data-tab]');
   if (tb) {
     if (tb.dataset.tab === 'reload') { load(true); return; }
+    if (tb.dataset.tab === 'acc') { openAccounts(); return; }
     state.tab = tb.dataset.tab; state.shown = 60;
     document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === state.tab));
     render(); window.scrollTo(0, 0);
