@@ -51,12 +51,17 @@ nav button .i{display:block;font-size:21px;margin-bottom:2px}
 nav button.on{color:var(--teal)}
 .sheet{position:fixed;inset:0;z-index:20;display:none;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.6);backdrop-filter:blur(4px)}
 .sheet.open{display:flex}
-.panel{background:var(--card);border:1px solid var(--line);border-radius:22px 22px 0 0;width:100%;max-width:560px;max-height:92vh;overflow-y:auto;padding:0 0 calc(18px + env(safe-area-inset-bottom));animation:up .22s ease-out}
+.panel{touch-action:pan-y;overscroll-behavior:contain;background:var(--card);border:1px solid var(--line);border-radius:22px 22px 0 0;width:100%;max-width:560px;max-height:92vh;overflow-y:auto;padding:0 0 calc(18px + env(safe-area-inset-bottom));animation:up .22s ease-out}
 @keyframes up{from{transform:translateY(40px);opacity:0}to{transform:none;opacity:1}}
 @media(min-width:700px){.sheet{align-items:center}.panel{border-radius:22px}}
 .hero{position:relative;height:190px;background:#1d2230 center/cover no-repeat}
 .hero::after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 40%,var(--card))}
-.x{position:absolute;top:12px;right:12px;z-index:2;width:34px;height:34px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:18px;cursor:pointer}
+.x{position:fixed;top:calc(env(safe-area-inset-top) + 12px);right:14px;z-index:40;width:42px;height:42px;border-radius:50%;border:1px solid rgba(255,255,255,.25);background:rgba(11,13,18,.8);backdrop-filter:blur(8px);color:#fff;font-size:20px;cursor:pointer;display:none}
+.sheet.open .x{display:block}
+.grab{position:sticky;top:0;z-index:3;height:22px;margin-bottom:-22px;display:flex;justify-content:center;align-items:center;cursor:grab}
+.grab::before{content:"";width:44px;height:5px;border-radius:3px;background:rgba(255,255,255,.55);box-shadow:0 1px 4px rgba(0,0,0,.5)}
+.panel.drag{transition:none!important;animation:none}
+.panel.back{transition:transform .2s ease-out}
 .pbody{padding:0 18px;margin-top:-30px;position:relative;z-index:1}
 .ptitle{font-size:20px;font-weight:800;line-height:1.2;margin:6px 0 4px}
 .pmeta{color:var(--muted);font-size:13px}
@@ -99,7 +104,7 @@ nav button.on{color:var(--teal)}
 <div class="status" id="status">Lade Angebote …</div>
 <div class="grid" id="grid"></div>
 <button class="more" id="more" hidden>Mehr anzeigen</button>
-<div class="sheet" id="sheet"><div class="panel" id="panel"></div></div>
+<div class="sheet" id="sheet"><button class="x" data-close aria-label="Schließen">✕</button><div class="panel" id="panel"></div></div>
 <nav>
   <button data-tab="deals" class="on"><span class="i">🏷️</span>Angebote</button>
   <button data-tab="wish"><span class="i">⭐</span>Merkliste</button>
@@ -217,7 +222,8 @@ function openDetail(id) {
   const d = findDeal(id); if (!d) return;
   const p = PLATFORMS.find(x => x.id === d.platform) || {};
   $('#panel').innerHTML =
-    '<div class="hero" style="background-image:url(\'' + esc(d.image) + '\')"><button class="x" data-close>✕</button></div>' +
+    '<div class="grab" title="Nach unten ziehen zum Schließen"></div>' +
+    '<div class="hero" style="background-image:url(\'' + esc(d.image) + '\')"></div>' +
     '<div class="pbody">' +
       '<span class="badge" style="position:static;display:inline-block;background:' + p.color + '">' + esc(p.name) + '</span>' +
       '<div class="ptitle">' + esc(d.title) + '</div>' +
@@ -231,11 +237,43 @@ function openDetail(id) {
       '<div class="actions"><a class="btn main" href="' + esc(d.url) + '" target="_blank" rel="noopener">Im Store öffnen</a>' +
       '<button class="btn" data-star="' + esc(d.id) + '">' + (state.wish[d.id] ? '★ Gemerkt' : '☆ Merken') + '</button></div>' +
     '</div>';
+  const panel = $('#panel');
+  panel.scrollTop = 0; panel.style.transform = '';
+  if (!$('#sheet').classList.contains('open')) { try { history.pushState({ sheet: 1 }, ''); } catch {} }
   $('#sheet').classList.add('open');
   document.body.style.overflow = 'hidden';
   loadHistory(d);
 }
-function closeDetail() { $('#sheet').classList.remove('open'); document.body.style.overflow = ''; }
+// Schließen: per ✕, Tippen daneben, Escape, Zurück-Geste oder nach unten wischen
+function hideSheet() { $('#sheet').classList.remove('open'); document.body.style.overflow = ''; $('#panel').style.transform = ''; }
+function closeDetail() {
+  if (!$('#sheet').classList.contains('open')) return;
+  if (history.state && history.state.sheet) history.back(); else hideSheet();
+}
+window.addEventListener('popstate', () => { if ($('#sheet').classList.contains('open')) hideSheet(); });
+
+(function swipeToClose() {
+  const panel = $('#panel');
+  let startY = null, dy = 0;
+  panel.addEventListener('touchstart', e => {
+    startY = panel.scrollTop <= 0 ? e.touches[0].clientY : null; dy = 0;
+  }, { passive: true });
+  panel.addEventListener('touchmove', e => {
+    if (startY == null) return;
+    dy = e.touches[0].clientY - startY;
+    if (dy <= 0) { panel.classList.remove('drag'); panel.style.transform = ''; return; }
+    if (e.cancelable) e.preventDefault();
+    panel.classList.add('drag');
+    panel.style.transform = 'translateY(' + dy + 'px)';
+  }, { passive: false });
+  panel.addEventListener('touchend', () => {
+    if (startY == null) return;
+    panel.classList.remove('drag');
+    if (dy > 110) { closeDetail(); }
+    else { panel.classList.add('back'); panel.style.transform = ''; setTimeout(() => panel.classList.remove('back'), 220); }
+    startY = null; dy = 0;
+  });
+})();
 
 async function loadHistory(d) {
   let h = {};
