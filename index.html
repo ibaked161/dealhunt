@@ -250,12 +250,12 @@ async function loadHistory(d) {
   const low = prices.length ? Math.min(...prices) : null, high = prices.length ? Math.max(...prices) : null;
   const tags = [];
   if (!d.gone && low != null && pts.length > 1 && d.price <= low) tags.push('<span class="tag">Günstigster Preis seit Aufzeichnung</span>');
-  if (!d.gone && h.lowest30 != null && d.price <= h.lowest30) tags.push('<span class="tag">Bestpreis der letzten 30 Tage</span>');
+  if (!d.gone && h.lowest30 != null && d.price < h.lowest30) tags.push('<span class="tag">Echter Rabatt – vorher 30 Tage nie unter ' + eur(h.lowest30) + '</span>');
   $('#histTags').innerHTML = tags.join('');
   const stats = [];
   if (low != null) stats.push('<div class="stat"><b>' + eur(low) + '</b><span>Tiefstpreis (aufgezeichnet)</span></div>');
   if (high != null) stats.push('<div class="stat"><b>' + eur(high) + '</b><span>Höchstpreis (aufgezeichnet)</span></div>');
-  if (h.lowest30 != null) stats.push('<div class="stat"><b>' + eur(h.lowest30) + '</b><span>Tiefstpreis letzte 30 Tage (Sony)</span></div>');
+  if (h.lowest30 != null) stats.push('<div class="stat"><b>' + eur(h.lowest30) + '</b><span>Tiefstpreis 30 Tage vor dem Angebot (Sony)</span></div>');
   if (h.launchPrice != null) stats.push('<div class="stat"><b>' + eur(h.launchPrice) + '</b><span>Startpreis' + (h.launchDate ? ' (' + dmy(h.launchDate) + ')' : '') + '</span></div>');
   else if (d.oldPrice != null) stats.push('<div class="stat"><b>' + eur(d.oldPrice) + '</b><span>Normalpreis</span></div>');
   const since = pts[0]?.day;
@@ -271,7 +271,7 @@ function chartSvg(pts, normal) {
   const vals = pts.map(x => x.price).concat(normal != null ? [normal] : []);
   let lo = Math.min(...vals), hi = Math.max(...vals);
   if (hi - lo < 1) { hi += 1; lo = Math.max(0, lo - 1); }
-  const pad = (hi - lo) * 0.1; lo = Math.max(0, lo - pad); hi += pad;
+  const pad = (hi - lo) * 0.1; lo = lo - pad < hi * 0.15 ? 0 : lo - pad; hi += pad;
   const t0 = Date.parse(pts[0].day), t1 = Date.parse(pts[pts.length - 1].day);
   const span = Math.max(t1 - t0, 86400000);
   const X = day => pts.length === 1 ? L + (W - L - R) / 2 : L + (Date.parse(day) - t0) / span * (W - L - R);
