@@ -141,6 +141,7 @@ nav button.on{color:var(--teal)}
 <script>
 const API = 'https://dealhunt.bakershai.workers.dev';
 const ALL = ['steam', 'ps', 'xbox', 'nintendo'];
+const DATA_VERSION = 2; // erhöhen, wenn sich das Datenformat ändert
 const PLATFORMS = [
   { id: 'steam', name: 'Steam', color: 'var(--steam)' },
   { id: 'ps', name: 'PlayStation', color: 'var(--ps)' },
@@ -169,7 +170,11 @@ function ownIndex() {
   const names = list => [...new Set((list || []).map(norm).filter(n => n.length >= 4))];
   return (ownCache = { steam, steamNames: names(state.owned.steam?.names), ps: names(state.owned.ps?.names), memo: new Map(), dmemo: new Map() });
 }
-const kindOf = d => d.kind === 'dlc' ? 'dlc' : 'game';
+// Zusätzliche Absicherung: Titel mit eindeutigen DLC-Wörtern gelten als DLC, auch wenn der Store sie als Spiel führt
+// (nur eindeutige Fälle wie Season Pass oder Soundtrack; Pakete „Spiel + DLC“ bleiben Spiele)
+const DLC_WORDS = /\b(costumes?|kost(ü|ue)me?|outfits?|soundtrack|season ?pass)\b/i;
+const BUNDLE_WORDS = /\+|＋|\b(bundle|paket|edition|full game|trilogy|set|collection)\b/i;
+const kindOf = d => d.kind === 'dlc' || (DLC_WORDS.test(d.title || '') && !BUNDLE_WORDS.test(d.title || '') && !/Spielpaket|Premium/.test(d.type || '')) ? 'dlc' : 'game';
 // Name passt zu einem Spiel aus der Liste (gleich oder Titel beginnt damit, aber keine Fortsetzung wie „… 2“)
 const nameMatch = (t, list) => list.some(n => t === n || (t.startsWith(n + ' ') && !/^(\d|ii\b|iii\b|iv\b|v\b|vi\b|zero\b|remake\b)/.test(t.slice(n.length + 1))));
 // DLC für ein Spiel, das du besitzt bzw. gespielt hast
@@ -343,7 +348,8 @@ async function load(fresh) {
   state.errors = {};
   const results = await Promise.all(ALL.map(async p => {
     try {
-      const r = await fetch(API + '/api/deals?platform=' + p + (fresh ? '&fresh=1' : ''), { cache: fresh ? 'reload' : 'default' });
+      // Preislisten immer beim Server nachfragen (der hat seinen eigenen 3-Std.-Speicher) – so kommen Änderungen sofort an
+      const r = await fetch(API + '/api/deals?platform=' + p + '&v=' + DATA_VERSION + (fresh ? '&fresh=1' : ''), { cache: fresh ? 'reload' : 'no-cache' });
       const j = await r.json();
       if (j.error) state.errors[p] = j.error;
       return j.deals || [];
