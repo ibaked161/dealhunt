@@ -98,6 +98,9 @@ nav button.on{color:var(--teal)}
 .field .note{margin-top:6px}
 .okmsg{color:var(--green)}
 .errmsg{color:#fbbf24}
+.smore{padding:4px 0 10px}
+.smore .h3{margin:14px 14px 8px;color:var(--muted);font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.5px}
+.full{font-weight:800;font-size:16px;color:var(--text)}
 .more[hidden]{display:none!important}
 .more{display:block;margin:0 auto 20px;padding:10px 22px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--text);font-weight:600;cursor:pointer}
 </style>
@@ -105,7 +108,7 @@ nav button.on{color:var(--teal)}
 <body>
 <header>
   <h1>Deal<span>Hunt</span></h1>
-  <input class="search" id="q" type="search" placeholder="Spiel suchen …" autocomplete="off">
+  <input class="search" id="q" type="search" placeholder="Spiel suchen – auch ohne Rabatt …" autocomplete="off">
   <div class="row" id="plats"></div>
   <div class="row" id="kinds">
     <button class="chip" data-kind="game">🎮 Spiele</button>
@@ -130,6 +133,7 @@ nav button.on{color:var(--teal)}
 <div class="status" id="status">Lade Angebote …</div>
 <div class="grid" id="grid"></div>
 <button class="more" id="more" hidden>Mehr anzeigen</button>
+<div class="smore" id="smore" hidden><div class="h3" id="smoreTitle">Alle Spiele im Store</div><div class="grid" id="sgrid"></div></div>
 <div class="sheet" id="sheet"><button class="x" data-close aria-label="Schließen">✕</button><div class="panel" id="panel"></div></div>
 <nav>
   <button data-tab="deals" class="on"><span class="i">🏷️</span>Angebote</button>
@@ -157,7 +161,7 @@ const state = {
   plats: new Set(store.get('dh_plats2', ALL)),
   min: store.get('dh_min', 0), sort: store.get('dh_sort', 'discount'),
   wish: store.get('dh_wish', {}), tab: 'deals', q: '', shown: 60,
-  acc: store.get('dh_acc', { steam: '', ps: '' }), owned: store.get('dh_owned', {}), hideOwn: store.get('dh_hideown', false), kind: store.get('dh_kind', 'game'),
+  acc: store.get('dh_acc', { steam: '', ps: '' }), owned: store.get('dh_owned', {}), hideOwn: store.get('dh_hideown', false), sres: [], sq: '', kind: store.get('dh_kind', 'game'),
 };
 
 // ---------- Eigene Spiele (Steam-Bibliothek, PlayStation: Spiele mit Trophäen) ----------
@@ -300,11 +304,13 @@ function card(d) {
     '<div class="img"' + bg(d.image) + '></div>' +
     '<span class="badge" style="background:' + p.color + '">' + esc(p.name) + '</span>' +
     (own ? '<span class="own">✓ ' + own + '</span>' : '') +
-    (d.gone ? '' : '<span class="pct">-' + (Number(d.discount) || 0) + '%</span>') +
+    (d.gone || !(Number(d.discount) > 0) ? '' : '<span class="pct">-' + (Number(d.discount) || 0) + '%</span>') +
     '<div class="body">' + (kindOf(d) === 'dlc' ? '<span class="dlc">DLC' + (d.type && d.type !== 'Add-on' ? ' · ' + esc(d.type) : '') + '</span>' : '') +
     '<div class="title">' + esc(d.title) + '</div>' +
     (dlcForMine(d) ? '<div class="ends mine">✓ Für dein Spiel</div>' : '') +
-    (d.gone ? '<div class="ends">Gerade nicht im Angebot</div>' :
+    (d.gone ? '<div class="ends">Gerade nicht im Angebot' + (d.lastPrice ? ' · zuletzt ' + eur(d.lastPrice) : '') + '</div>' :
+      !(Number(d.discount) > 0) ? '<div class="prices"><span class="full">' + (d.free ? 'Kostenlos' : eur(d.price)) + '</span></div>' +
+        '<div class="ends">' + esc([d.consoles || '', 'Nicht reduziert'].filter(Boolean).join(' · ')) + '</div>' :
       '<div class="prices"><span class="price">' + eur(d.price) + '</span><span class="old">' + eur(d.oldPrice) + '</span></div>' +
       (d.plus ? '<div class="ends"><span class="plus">' + esc(d.plus) + (d.plusPrice != null ? ': ' + eur(d.plusPrice) : '') + '</span></div>' : '') +
       '<div class="ends" data-end="' + esc(d.id) + '">' + esc([d.consoles || '', ends].filter(Boolean).join(' · ')) + '</div>') +
@@ -320,7 +326,42 @@ function render() {
   $('#more').hidden = list.length <= state.shown;
   const errs = Object.entries(state.errors).map(([p, e]) => '<span class="warn">' + (PLATFORMS.find(x => x.id === p)?.name || p) + ': ' + esc(e) + '</span>');
   loadPsEnds(shown);
+  renderSearch();
   $('#status').innerHTML = '<b>' + list.length + '</b> ' + (state.tab === 'wish' ? 'gemerkt' : state.tab === 'mydlc' ? 'DLC-Angebote für deine Spiele' : 'Angebote') + (errs.length ? ' · ' + errs.join(' · ') : '');
+}
+
+// ---------- Suche im ganzen Store ----------
+let searchTimer = null;
+function renderSearch() {
+  const q = state.q.trim();
+  const box = $('#smore');
+  if (state.tab !== 'deals' || q.length < 3) { box.hidden = true; return; }
+  if (state.sq !== q) {
+    box.hidden = false;
+    $('#smoreTitle').textContent = 'Alle Spiele im Store – suche …';
+    $('#sgrid').innerHTML = '';
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => runSearch(q), 500);
+    return;
+  }
+  const have = new Set(state.all.map(d => d.id));
+  const list = state.sres.filter(d => !have.has(d.id) && state.plats.has(d.platform));
+  box.hidden = false;
+  $('#smoreTitle').textContent = list.length ? 'Alle Spiele im Store (auch ohne Rabatt)' : 'Keine weiteren Spiele im Store gefunden';
+  $('#sgrid').innerHTML = list.map(card).join('');
+}
+async function runSearch(q) {
+  if (state.q.trim() !== q) return;
+  let res = [];
+  try {
+    const r = await fetch(API + '/api/search?q=' + encodeURIComponent(q));
+    const j = await r.json();
+    res = j.results || [];
+    if (j.error) $('#smoreTitle').textContent = j.error;
+  } catch { res = []; }
+  if (state.q.trim() !== q) return;
+  state.sres = res; state.sq = q;
+  renderSearch();
 }
 
 const psEndAsked = new Set();
@@ -361,7 +402,7 @@ async function load(fresh) {
 }
 
 // ---------- Detailansicht mit Preisverlauf ----------
-const findDeal = id => state.all.find(x => x.id === id) || (state.wish[id] ? { ...state.wish[id], gone: true } : null);
+const findDeal = id => state.all.find(x => x.id === id) || state.sres.find(x => x.id === id) || (state.wish[id] ? { ...state.wish[id], gone: true } : null);
 const dmy = s => new Date(s).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
 
 // YouTube-Suche nach dem Trailer (Markenzeichen und Sonderzeichen entfernt)
@@ -381,7 +422,8 @@ function openDetail(id) {
       '<span class="badge" style="position:static;display:inline-block;background:' + (p.color || '#888') + '">' + esc(p.name) + '</span>' +
       '<div class="ptitle">' + esc(d.title) + '</div>' +
       '<div class="pmeta">' + esc([d.consoles || '', d.ends ? 'Angebot bis ' + dmy(d.ends) : ''].filter(Boolean).join(' · ')) + '</div>' +
-      (d.gone ? '<div class="note">Gerade nicht im Angebot.</div>' :
+      (d.gone ? '<div class="note">Gerade nicht im Angebot' + (d.lastPrice ? ' – zuletzt gesehen für ' + eur(d.lastPrice) : '') + '. Sobald es reduziert ist, erscheint es hier mit Rabatt.</div>' :
+       !(Number(d.discount) > 0) ? '<div class="bigprice"><span class="price">' + (d.free ? 'Kostenlos' : eur(d.price)) + '</span></div><div class="note">Gerade nicht reduziert – merk es dir mit ☆, dann siehst du in der Merkliste sofort, wenn es im Angebot ist.</div>' :
         '<div class="bigprice"><span class="price">' + eur(d.price) + '</span><span class="old">' + eur(d.oldPrice) + '</span><span class="pct" style="position:static">-' + (Number(d.discount) || 0) + '%</span></div>') +
       (ownedKind(d) ? '<span class="tag">✓ ' + ownedKind(d) + '</span>' : '') +
       (kindOf(d) === 'dlc' ? '<span class="tag" style="background:rgba(139,92,246,.18);color:#c4b5fd">DLC' + (d.type && d.type !== 'Add-on' ? ' · ' + esc(d.type) : '') + '</span>' : '') +
@@ -501,7 +543,7 @@ document.addEventListener('click', e => {
     e.preventDefault();
     const id = star.dataset.star;
     if (state.wish[id]) delete state.wish[id];
-    else { const d = state.all.find(x => x.id === id); if (d) state.wish[id] = { id, title: d.title, platform: d.platform, image: d.image, url: d.url }; }
+    else { const d = findDeal(id); if (d) state.wish[id] = { id, title: d.title, platform: d.platform, kind: d.kind, image: d.image, url: d.url, consoles: d.consoles, lastPrice: d.price, t: Date.now() }; }
     store.set('dh_wish', state.wish); render();
     if ($('#sheet').classList.contains('open') && star.classList.contains('btn')) star.textContent = state.wish[id] ? '★ Gemerkt' : '☆ Merken';
     return;
