@@ -257,11 +257,32 @@ async function saveAccounts() {
   render();
 }
 const $ = s => document.querySelector(s);
-const eur = n => n == null ? '' : n.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+const num = v => { const n = typeof v === 'number' ? v : (typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : NaN); return Number.isFinite(n) ? n : null; };
+const eur = n => { const x = num(n); return x == null ? '' : x.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' }); };
+const isDay = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+const isIso = s => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}T[\d:.]+Z?$/.test(s) && !isNaN(Date.parse(s));
+// Alle Daten vom Server in feste, harmlose Formen bringen (Zahlen bleiben Zahlen, Texte bleiben Texte)
+const str = (v, max = 300) => typeof v === 'string' ? v.slice(0, max) : '';
+function cleanDeal(d) {
+  if (!d || typeof d !== 'object') return null;
+  const id = str(d.id, 80);
+  if (!/^(steam|ps|xbox|nintendo)-[A-Za-z0-9_-]+$/.test(id)) return null;
+  return {
+    id, platform: ['steam', 'ps', 'xbox', 'nintendo'].includes(d.platform) ? d.platform : id.split('-')[0],
+    kind: d.kind === 'dlc' ? 'dlc' : 'game', type: str(d.type, 40), title: str(d.title, 200),
+    price: num(d.price), oldPrice: num(d.oldPrice), discount: Math.max(0, Math.min(100, Math.round(num(d.discount) || 0))),
+    free: d.free === true, plus: str(d.plus, 60), plusPrice: num(d.plusPrice), consoles: str(d.consoles, 40),
+    image: safeUrl(d.image), url: safeUrl(d.url), ends: isIso(d.ends) ? d.ends : null,
+  };
+}
+const cleanList = list => (Array.isArray(list) ? list : []).map(cleanDeal).filter(Boolean);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Links und Bilder aus fremden Daten nur als https:// zulassen
 const safeUrl = u => /^https:\/\/[^\s"'<>\\()]+$/i.test(String(u || '')) ? String(u) : '';
 const bg = u => { const x = safeUrl(u); return x ? ' style="background-image:url(&quot;' + esc(x) + '&quot;)"' : ''; };
+// Merkliste aus dem Gerätespeicher ebenfalls prüfen
+state.wish = Object.fromEntries(Object.entries(state.wish && typeof state.wish === 'object' ? state.wish : {})
+  .map(([k, w]) => { const c = cleanDeal(w); return c && c.id === k ? [k, { ...c, lastPrice: num(w.lastPrice) }] : null; }).filter(Boolean));
 
 function renderChips() {
   $('#plats').innerHTML = '<button class="chip' + (state.plats.size === ALL.length ? ' on' : '') + '" data-p="all">Alle</button>' +
@@ -356,8 +377,8 @@ async function runSearch(q) {
   try {
     const r = await fetch(API + '/api/search?q=' + encodeURIComponent(q));
     const j = await r.json();
-    res = j.results || [];
-    if (j.error) $('#smoreTitle').textContent = j.error;
+    res = cleanList(j.results);
+    if (j.error) $('#smoreTitle').textContent = str(j.error, 120);
   } catch { res = []; }
   if (state.q.trim() !== q) return;
   state.sres = res; state.sq = q;
@@ -375,7 +396,7 @@ async function loadPsEnds(shown) {
       const map = await res.json();
       for (const d of batch) {
         const end = map[d.id.slice(3)];
-        if (!end) continue;
+        if (!isIso(end)) continue;
         d.ends = end;
         const el = document.querySelector('[data-end="' + CSS.escape(d.id) + '"]');
         if (el) el.textContent = [d.consoles || '', 'bis ' + new Date(end).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })].filter(Boolean).join(' · ');
@@ -392,8 +413,8 @@ async function load(fresh) {
       // Preislisten immer beim Server nachfragen (der hat seinen eigenen 3-Std.-Speicher) – so kommen Änderungen sofort an
       const r = await fetch(API + '/api/deals?platform=' + p + '&v=' + DATA_VERSION + (fresh ? '&fresh=1' : ''), { cache: fresh ? 'reload' : 'no-cache' });
       const j = await r.json();
-      if (j.error) state.errors[p] = j.error;
-      return j.deals || [];
+      if (j.error) state.errors[p] = str(j.error, 120);
+      return cleanList(j.deals);
     } catch (e) { state.errors[p] = 'nicht erreichbar'; return []; }
   }));
   state.all = results.flat();
@@ -481,7 +502,9 @@ async function loadHistory(d) {
   let h = {};
   try { h = await (await fetch(API + '/api/history?id=' + encodeURIComponent(d.id))).json(); } catch {}
   if (!$('#sheet').classList.contains('open')) return;
-  const pts = (h.points || []).slice();
+  const pts = (Array.isArray(h.points) ? h.points : []).filter(x => x && isDay(x.day) && num(x.price) != null)
+    .map(x => ({ day: x.day, price: num(x.price), oldPrice: num(x.oldPrice) }));
+  h = { lowest30: num(h.lowest30), launchPrice: num(h.launchPrice), launchDate: isIso(h.launchDate) ? h.launchDate : null };
   // heutigen Preis ergänzen, falls noch nicht gespeichert
   const day = new Date().toISOString().slice(0, 10);
   if (!d.gone && !pts.some(x => x.day === day)) pts.push({ day, price: d.price, oldPrice: d.oldPrice });
