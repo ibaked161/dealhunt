@@ -12,7 +12,7 @@ DealHunt sammelt die aktuellen Rabatte aus den offiziellen Stores und zeigt sie 
 
 - **Alle Plattformen in einer Liste:** Steam, PlayStation (PS4/PS5), Xbox und Nintendo Switch
 - **Rund 5.000 PlayStation-Angebote**, dazu Steam- und Switch-Sales
-- **Filter** nach Plattform und Mindestrabatt (ab 50 % / ab 75 %)
+- **Filter** nach Plattform und Mindestrabatt (ab 50 % / ab 75 %) sowie **🎁 Gratis** für Spiele, die gerade nichts kosten
 - **Suche** nach Spielnamen
 - **Sortierung** nach Rabatt, Preis, Name oder „endet bald“
 - **Enddatum** der Angebote, wo der Store es verrät
