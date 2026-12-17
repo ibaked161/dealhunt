@@ -274,7 +274,7 @@ function cleanDeal(d) {
     id, platform: ['steam', 'ps', 'xbox', 'nintendo'].includes(d.platform) ? d.platform : id.split('-')[0],
     kind: d.kind === 'dlc' ? 'dlc' : 'game', type: str(d.type, 40), title: str(d.title, 200),
     price: num(d.price), oldPrice: num(d.oldPrice), discount: Math.max(0, Math.min(100, Math.round(num(d.discount) || 0))),
-    free: d.free === true, plus: str(d.plus, 60), plusPrice: num(d.plusPrice), consoles: str(d.consoles, 40),
+    free: d.free === true, f2p: d.f2p === true, plus: str(d.plus, 60), plusPrice: num(d.plusPrice), consoles: str(d.consoles, 40),
     image: safeUrl(d.image), url: safeUrl(d.url), ends: isIso(d.ends) ? d.ends : null,
   };
 }
@@ -310,7 +310,7 @@ function filtered() {
   let list = state.tab === 'wish' ? Object.values(state.wish).map(w => state.all.find(d => d.id === w.id) || { ...w, gone: true })
     : state.tab === 'mydlc' ? state.all.filter(dlcForMine)
     : state.all.filter(d => state.kind === 'all' || kindOf(d) === state.kind);
-  list = list.filter(d => (state.tab === 'wish' || state.plats.has(d.platform)) && (d.gone || state.freeOnly || d.discount >= state.min) && (!q || d.title.toLowerCase().includes(q))
+  list = list.filter(d => (state.tab === 'wish' || state.plats.has(d.platform)) && (!d.f2p || state.freeOnly || state.tab === 'wish') && (d.gone || state.freeOnly || d.discount >= state.min) && (!q || d.title.toLowerCase().includes(q))
     && !(state.hideOwn && state.tab !== 'wish' && ownedKind(d))
     && (!state.freeOnly || state.tab === 'wish' || isFree(d)));
   const s = state.sort;
@@ -337,7 +337,7 @@ function card(d) {
     (dlcForMine(d) ? '<div class="ends mine">✓ Für dein Spiel</div>' : '') +
     (d.gone ? '<div class="ends">Gerade nicht im Angebot' + (d.lastPrice ? ' · zuletzt ' + eur(d.lastPrice) : '') + '</div>' :
       !(Number(d.discount) > 0) ? '<div class="prices"><span class="full">' + (d.free ? 'Kostenlos' : eur(d.price)) + '</span></div>' +
-        '<div class="ends">' + esc([d.consoles || '', 'Nicht reduziert'].filter(Boolean).join(' · ')) + '</div>' :
+        '<div class="ends">' + esc([d.consoles || '', d.f2p ? 'Free-to-play' : 'Nicht reduziert'].filter(Boolean).join(' · ')) + '</div>' :
       '<div class="prices"><span class="price">' + (isFree(d) ? 'Gratis' : eur(d.price)) + '</span><span class="old">' + eur(d.oldPrice) + '</span></div>' +
       (d.plus ? '<div class="ends"><span class="plus">' + esc(d.plus) + (d.plusPrice != null ? ': ' + eur(d.plusPrice) : '') + '</span></div>' : '') +
       '<div class="ends" data-end="' + esc(d.id) + '">' + esc([d.consoles || '', ends].filter(Boolean).join(' · ')) + '</div>') +
@@ -349,7 +349,7 @@ function render() {
   const list = filtered();
   const shown = list.slice(0, state.shown);
   $('#grid').innerHTML = shown.map(card).join('') ||
-    '<div class="empty">' + (state.tab === 'wish' ? 'Noch nichts gemerkt. Tippe auf ☆ bei einem Angebot.' : state.tab === 'mydlc' ? 'Gerade keine reduzierten DLCs für deine Spiele.' : state.freeOnly ? 'Gerade keine Spiele gratis. Tipp: Über die Suche findest du auch dauerhaft kostenlose Spiele.' : 'Keine Angebote gefunden.') + '</div>';
+    '<div class="empty">' + (state.tab === 'wish' ? 'Noch nichts gemerkt. Tippe auf ☆ bei einem Angebot.' : state.tab === 'mydlc' ? 'Gerade keine reduzierten DLCs für deine Spiele.' : state.freeOnly ? 'Keine Gratis-Spiele gefunden.' : 'Keine Angebote gefunden.') + '</div>';
   $('#more').hidden = list.length <= state.shown;
   const errs = Object.entries(state.errors).map(([p, e]) => '<span class="warn">' + (PLATFORMS.find(x => x.id === p)?.name || p) + ': ' + esc(e) + '</span>');
   loadPsEnds(shown);
@@ -393,7 +393,7 @@ async function runSearch(q) {
 
 const psEndAsked = new Set();
 async function loadPsEnds(shown) {
-  const need = shown.filter(d => d.platform === 'ps' && !d.ends && !d.gone && !psEndAsked.has(d.id));
+  const need = shown.filter(d => d.platform === 'ps' && !d.f2p && !d.ends && !d.gone && !psEndAsked.has(d.id));
   for (let i = 0; i < need.length; i += 40) {
     const batch = need.slice(i, i + 40);
     batch.forEach(d => psEndAsked.add(d.id));
@@ -414,16 +414,19 @@ async function loadPsEnds(shown) {
 async function load(fresh) {
   $('#status').textContent = 'Lade Angebote …';
   state.errors = {};
-  const results = await Promise.all(ALL.map(async p => {
+  const results = await Promise.all([...ALL, 'free'].map(async p => {
     try {
       // Preislisten immer beim Server nachfragen (der hat seinen eigenen 3-Std.-Speicher) – so kommen Änderungen sofort an
       const r = await fetch(API + '/api/deals?platform=' + p + '&v=' + DATA_VERSION + (fresh ? '&fresh=1' : ''), { cache: fresh ? 'reload' : 'no-cache' });
       const j = await r.json();
-      if (j.error) state.errors[p] = str(j.error, 120);
+      if (j.error && p !== 'free') state.errors[p] = str(j.error, 120);
       return cleanList(j.deals);
-    } catch (e) { state.errors[p] = 'nicht erreichbar'; return []; }
+    } catch (e) { if (p !== 'free') state.errors[p] = 'nicht erreichbar'; return []; }
   }));
-  state.all = results.flat();
+  // Dauerhaft kostenlose Spiele nur ergänzen, wenn sie nicht ohnehin als Angebot dabei sind
+  const deals = results.slice(0, ALL.length).flat();
+  const have = new Set(deals.map(d => d.id));
+  state.all = deals.concat(results[ALL.length].filter(d => d.f2p && !have.has(d.id)));
   render();
   if (state.acc.steam || state.acc.ps) { await loadOwned(fresh); render(); }
 }
@@ -450,7 +453,7 @@ function openDetail(id) {
       '<div class="ptitle">' + esc(d.title) + '</div>' +
       '<div class="pmeta">' + esc([d.consoles || '', d.ends ? 'Angebot bis ' + dmy(d.ends) : ''].filter(Boolean).join(' · ')) + '</div>' +
       (d.gone ? '<div class="note">Gerade nicht im Angebot' + (d.lastPrice ? ' – zuletzt gesehen für ' + eur(d.lastPrice) : '') + '. Sobald es reduziert ist, erscheint es hier mit Rabatt.</div>' :
-       !(Number(d.discount) > 0) ? '<div class="bigprice"><span class="price">' + (d.free ? 'Kostenlos' : eur(d.price)) + '</span></div><div class="note">Gerade nicht reduziert – merk es dir mit ☆, dann siehst du in der Merkliste sofort, wenn es im Angebot ist.</div>' :
+       !(Number(d.discount) > 0) ? '<div class="bigprice"><span class="price">' + (d.free ? 'Kostenlos' : eur(d.price)) + '</span></div><div class="note">' + (d.f2p ? 'Dauerhaft kostenlos spielbar (Free-to-play). Käufe im Spiel sind möglich.' : 'Gerade nicht reduziert – merk es dir mit ☆, dann siehst du in der Merkliste sofort, wenn es im Angebot ist.') + '</div>' :
         '<div class="bigprice"><span class="price">' + (isFree(d) ? 'Gratis' : eur(d.price)) + '</span><span class="old">' + eur(d.oldPrice) + '</span><span class="pct" style="position:static">-' + (Number(d.discount) || 0) + '%</span></div>') +
       (ownedKind(d) ? '<span class="tag">✓ ' + ownedKind(d) + '</span>' : '') +
       (kindOf(d) === 'dlc' ? '<span class="tag" style="background:rgba(139,92,246,.18);color:#c4b5fd">DLC' + (d.type && d.type !== 'Add-on' ? ' · ' + esc(d.type) : '') + '</span>' : '') +
