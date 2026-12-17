@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0b0d12">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data:; connect-src https://dealhunt.bakershai.workers.dev; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://shared.cloudflare.steamstatic.com https://cdn.cloudflare.steamstatic.com https://image.api.playstation.com https://store-images.s-microsoft.com https://www.nintendo.com https://assets.nintendo.eu https://assets.nintendo.com; connect-src https://dealhunt.bakershai.workers.dev; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
@@ -275,13 +275,16 @@ function cleanDeal(d) {
     kind: d.kind === 'dlc' ? 'dlc' : 'game', type: str(d.type, 40), title: str(d.title, 200),
     price: num(d.price), oldPrice: num(d.oldPrice), discount: Math.max(0, Math.min(100, Math.round(num(d.discount) || 0))),
     free: d.free === true, f2p: d.f2p === true, plus: str(d.plus, 60), plusPrice: num(d.plusPrice), consoles: str(d.consoles, 40),
-    image: safeUrl(d.image), url: safeUrl(d.url), ends: isIso(d.ends) ? d.ends : null,
+    image: safeUrl(d.image), url: storeUrl(d.url), ends: isIso(d.ends) ? d.ends : null,
   };
 }
 const cleanList = list => (Array.isArray(list) ? list : []).map(cleanDeal).filter(Boolean);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // Links und Bilder aus fremden Daten nur als https:// zulassen
 const safeUrl = u => /^https:\/\/[^\s"'<>\\()]+$/i.test(String(u || '')) ? String(u) : '';
+// Store-Links nur zu den vier echten Stores zulassen
+const STORE_HOSTS = ['store.steampowered.com', 'store.playstation.com', 'www.xbox.com', 'www.nintendo.com'];
+const storeUrl = u => { const x = safeUrl(u); try { return x && STORE_HOSTS.includes(new URL(x).hostname) ? x : ''; } catch { return ''; } };
 const bg = u => { const x = safeUrl(u); return x ? ' style="background-image:url(&quot;' + esc(x) + '&quot;)"' : ''; };
 // Merkliste aus dem Gerätespeicher ebenfalls prüfen
 state.wish = Object.fromEntries(Object.entries(state.wish && typeof state.wish === 'object' ? state.wish : {})
