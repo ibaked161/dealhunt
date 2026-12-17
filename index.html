@@ -119,7 +119,8 @@ nav button.on{color:var(--teal)}
     <button class="chip" data-min="0">Alle Rabatte</button>
     <button class="chip" data-min="50">ab 50 %</button>
     <button class="chip" data-min="75">ab 75 %</button>
-    <button class="chip" id="freeOnly" data-free>🎁 Gratis</button>
+    <button class="chip" id="freeDeal" data-free="deal" title="Spiele, die normalerweise Geld kosten und gerade verschenkt werden">🎁 Geschenkt</button>
+    <button class="chip" id="freeF2p" data-free="f2p" title="Dauerhaft kostenlose Spiele">🆓 Free-to-play</button>
     <button class="chip" id="hideOwn" data-hideown>Eigene ausblenden</button>
     <select class="chip" id="sort">
       <option value="discount">↓ Höchster Rabatt</option>
@@ -162,7 +163,7 @@ const state = {
   plats: new Set(store.get('dh_plats2', ALL)),
   min: store.get('dh_min', 0), sort: store.get('dh_sort', 'discount'),
   wish: store.get('dh_wish', {}), tab: 'deals', q: '', shown: 60,
-  acc: store.get('dh_acc', { steam: '', ps: '' }), owned: store.get('dh_owned', {}), hideOwn: store.get('dh_hideown', false), freeOnly: store.get('dh_free', false), sres: [], sq: '', kind: store.get('dh_kind', 'game'),
+  acc: store.get('dh_acc', { steam: '', ps: '' }), owned: store.get('dh_owned', {}), hideOwn: store.get('dh_hideown', false), freeOnly: (v => v === 'deal' || v === 'f2p' ? v : v === true ? 'deal' : false)(store.get('dh_free', false)), sres: [], sq: '', kind: store.get('dh_kind', 'game'),
 };
 
 // ---------- Eigene Spiele (Steam-Bibliothek, PlayStation: Spiele mit Trophäen) ----------
@@ -181,6 +182,10 @@ const DLC_WORDS = /\b(costumes?|kost(ü|ue)me?|outfits?|soundtrack|season ?pass)
 const BUNDLE_WORDS = /\+|＋|\b(bundle|paket|edition|full game|trilogy|set|collection)\b/i;
 // Gratis: kostet gerade 0 € (z. B. 100 % Rabatt oder kostenlos spielbar)
 const isFree = d => !d.gone && (d.free === true || num(d.price) === 0);
+// „Geschenkt“: kostet normalerweise Geld, gerade gratis · „Free-to-play“: dauerhaft kostenlos
+const isGift = d => isFree(d) && !d.f2p && Number(d.discount) > 0 && num(d.oldPrice) > 0;
+const isF2p = d => isFree(d) && (d.f2p || !(Number(d.discount) > 0));
+const freeMatch = d => state.freeOnly === 'deal' ? isGift(d) : state.freeOnly === 'f2p' ? isF2p(d) : true;
 const kindOf = d => d.kind === 'dlc' || (DLC_WORDS.test(d.title || '') && !BUNDLE_WORDS.test(d.title || '') && !/Spielpaket|Premium/.test(d.type || '')) ? 'dlc' : 'game';
 // Name passt zu einem Spiel aus der Liste (gleich oder Titel beginnt damit, aber keine Fortsetzung wie „… 2“)
 const nameMatch = (t, list) => list.some(n => t === n || (t.startsWith(n + ' ') && !/^(\d|ii\b|iii\b|iv\b|v\b|vi\b|zero\b|remake\b)/.test(t.slice(n.length + 1))));
@@ -301,7 +306,8 @@ function renderChips() {
   const hasAcc = !!(state.owned.steam?.names || state.owned.ps?.names);
   $('#tabMyDlc').style.display = hasAcc ? '' : 'none';
   if (!hasAcc && state.tab === 'mydlc') state.tab = 'deals';
-  $('#freeOnly').classList.toggle('on', !!state.freeOnly);
+  $('#freeDeal').classList.toggle('on', state.freeOnly === 'deal');
+  $('#freeF2p').classList.toggle('on', state.freeOnly === 'f2p');
   document.querySelectorAll('[data-min]').forEach(b => b.classList.toggle('on', !state.freeOnly && Number(b.dataset.min) === state.min));
   const ho = $('#hideOwn');
   ho.style.display = (state.owned.steam?.ids || state.owned.ps?.names) ? '' : 'none';
@@ -313,9 +319,9 @@ function filtered() {
   let list = state.tab === 'wish' ? Object.values(state.wish).map(w => state.all.find(d => d.id === w.id) || { ...w, gone: true })
     : state.tab === 'mydlc' ? state.all.filter(dlcForMine)
     : state.all.filter(d => state.kind === 'all' || kindOf(d) === state.kind);
-  list = list.filter(d => (state.tab === 'wish' || state.plats.has(d.platform)) && (!d.f2p || state.freeOnly || state.tab === 'wish') && (d.gone || state.freeOnly || d.discount >= state.min) && (!q || d.title.toLowerCase().includes(q))
+  list = list.filter(d => (state.tab === 'wish' || state.plats.has(d.platform)) && (!d.f2p || state.freeOnly === 'f2p' || state.tab === 'wish') && (d.gone || state.freeOnly || d.discount >= state.min) && (!q || d.title.toLowerCase().includes(q))
     && !(state.hideOwn && state.tab !== 'wish' && ownedKind(d))
-    && (!state.freeOnly || state.tab === 'wish' || isFree(d)));
+    && (!state.freeOnly || state.tab === 'wish' || freeMatch(d)));
   const s = state.sort;
   return list.sort((a, b) =>
     s === 'price' ? a.price - b.price || b.discount - a.discount :
@@ -352,7 +358,7 @@ function render() {
   const list = filtered();
   const shown = list.slice(0, state.shown);
   $('#grid').innerHTML = shown.map(card).join('') ||
-    '<div class="empty">' + (state.tab === 'wish' ? 'Noch nichts gemerkt. Tippe auf ☆ bei einem Angebot.' : state.tab === 'mydlc' ? 'Gerade keine reduzierten DLCs für deine Spiele.' : state.freeOnly ? 'Keine Gratis-Spiele gefunden.' : 'Keine Angebote gefunden.') + '</div>';
+    '<div class="empty">' + (state.tab === 'wish' ? 'Noch nichts gemerkt. Tippe auf ☆ bei einem Angebot.' : state.tab === 'mydlc' ? 'Gerade keine reduzierten DLCs für deine Spiele.' : state.freeOnly === 'deal' ? 'Gerade wird kein Spiel verschenkt. Schau später nochmal rein – solche Aktionen gibt es meist nur für ein paar Tage.' : state.freeOnly ? 'Keine Free-to-play-Spiele gefunden.' : 'Keine Angebote gefunden.') + '</div>';
   $('#more').hidden = list.length <= state.shown;
   const errs = Object.entries(state.errors).map(([p, e]) => '<span class="warn">' + (PLATFORMS.find(x => x.id === p)?.name || p) + ': ' + esc(e) + '</span>');
   loadPsEnds(shown);
@@ -375,7 +381,7 @@ function renderSearch() {
     return;
   }
   const have = new Set(state.all.map(d => d.id));
-  const list = state.sres.filter(d => !have.has(d.id) && state.plats.has(d.platform) && (!state.freeOnly || isFree(d)));
+  const list = state.sres.filter(d => !have.has(d.id) && state.plats.has(d.platform) && (!state.freeOnly || freeMatch(d)));
   box.hidden = false;
   $('#smoreTitle').textContent = list.length ? 'Alle Spiele im Store (auch ohne Rabatt)' : 'Keine weiteren Spiele im Store gefunden';
   $('#sgrid').innerHTML = list.map(card).join('');
@@ -597,7 +603,7 @@ document.addEventListener('click', e => {
   if (e.target.closest('[data-accsave]')) { saveAccounts(); return; }
   const kb = e.target.closest('[data-kind]');
   if (kb) { state.kind = kb.dataset.kind; store.set('dh_kind', state.kind); state.shown = 60; render(); window.scrollTo(0, 0); return; }
-  if (e.target.closest('[data-free]')) { state.freeOnly = !state.freeOnly; store.set('dh_free', state.freeOnly); state.shown = 60; render(); window.scrollTo(0, 0); return; }
+  const fb = e.target.closest('[data-free]'); if (fb) { state.freeOnly = state.freeOnly === fb.dataset.free ? false : fb.dataset.free; store.set('dh_free', state.freeOnly); state.shown = 60; render(); window.scrollTo(0, 0); return; }
   if (e.target.closest('[data-hideown]')) { state.hideOwn = !state.hideOwn; store.set('dh_hideown', state.hideOwn); state.shown = 60; render(); return; }
   const mb = e.target.closest('[data-min]');
   if (mb) { state.freeOnly = false; store.set('dh_free', false); state.min = Number(mb.dataset.min); store.set('dh_min', state.min); state.shown = 60; render(); return; }
