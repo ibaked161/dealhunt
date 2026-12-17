@@ -353,12 +353,20 @@ function card(d) {
     '</div><button class="star' + (state.wish[d.id] ? ' on' : '') + '" data-star="' + esc(d.id) + '">' + (state.wish[d.id] ? '★' : '☆') + '</button></a>';
 }
 
+// Leere Geschenkt-Liste: Hinweis, falls gerade DLCs bzw. Spiele verschenkt werden, die durch den Spiele/DLC-Schalter ausgeblendet sind
+function giftHint() {
+  const other = state.all.filter(d => isGift(d) && state.plats.has(d.platform) && state.kind !== 'all' && kindOf(d) !== state.kind).length;
+  if (other) return other === 1 ? (state.kind === 'game' ? 'Gerade wird kein Spiel verschenkt – aber 1 DLC. Tippe oben auf „🧩 DLCs“ oder „Alles“.' : 'Gerade wird kein DLC verschenkt – aber 1 Spiel. Tippe oben auf „🎮 Spiele“ oder „Alles“.')
+    : (state.kind === 'game' ? 'Gerade wird kein Spiel verschenkt – aber ' + other + ' DLCs. Tippe oben auf „🧩 DLCs“ oder „Alles“.' : 'Gerade wird kein DLC verschenkt – aber ' + other + ' Spiele. Tippe oben auf „🎮 Spiele“ oder „Alles“.');
+  return 'Gerade wird nichts verschenkt. Schau später nochmal rein – solche Aktionen gibt es meist nur für ein paar Tage.';
+}
+
 function render() {
   renderChips();
   const list = filtered();
   const shown = list.slice(0, state.shown);
   $('#grid').innerHTML = shown.map(card).join('') ||
-    '<div class="empty">' + (state.tab === 'wish' ? 'Noch nichts gemerkt. Tippe auf ☆ bei einem Angebot.' : state.tab === 'mydlc' ? 'Gerade keine reduzierten DLCs für deine Spiele.' : state.freeOnly === 'deal' ? 'Gerade wird kein Spiel verschenkt. Schau später nochmal rein – solche Aktionen gibt es meist nur für ein paar Tage.' : state.freeOnly ? 'Keine Free-to-play-Spiele gefunden.' : 'Keine Angebote gefunden.') + '</div>';
+    '<div class="empty">' + (state.tab === 'wish' ? 'Noch nichts gemerkt. Tippe auf ☆ bei einem Angebot.' : state.tab === 'mydlc' ? 'Gerade keine reduzierten DLCs für deine Spiele.' : state.freeOnly === 'deal' ? giftHint() : state.freeOnly ? 'Keine Free-to-play-Spiele gefunden.' : 'Keine Angebote gefunden.') + '</div>';
   $('#more').hidden = list.length <= state.shown;
   const errs = Object.entries(state.errors).map(([p, e]) => '<span class="warn">' + (PLATFORMS.find(x => x.id === p)?.name || p) + ': ' + esc(e) + '</span>');
   loadPsEnds(shown);
